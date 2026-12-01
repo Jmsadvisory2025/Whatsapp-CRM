@@ -19,7 +19,7 @@ import {
 import { FaWhatsapp } from "react-icons/fa";
 import { FaMeta } from "react-icons/fa6";
 import { useSelector, useDispatch } from "react-redux";
-import { logout } from "../../store/authSlice";
+import { logoutUser } from "../../store/authSlice";
 import jmsLogo from "../../assets/jms.png";
 import { isTechProvider, canViewClients } from "../../store/authUtils";
 
@@ -164,9 +164,9 @@ const Sidebar = ({ onToggle = () => {} }) => {
   const handleToggle = () => setIsCollapsed((p) => !p);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   
-  const confirmLogout = () => {
+  const confirmLogout = async () => {
     setShowLogoutModal(false);
-    dispatch(logout());
+    await dispatch(logoutUser());
     sessionStorage.clear();
     navigate("/signin", { replace: true });
   };

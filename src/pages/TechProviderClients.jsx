@@ -28,6 +28,9 @@ import {
   FileText,
   X,
   MessageSquare,
+  Link2,
+  Check,
+  Loader2,
 } from "lucide-react";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
@@ -397,10 +400,138 @@ function MetaRegistrationModal({ clientId, onClose }) {
 
 // ─── Client row (expandable) ──────────────────────────────────────────────────
 
-function ClientRow({ client, onStatusChange }) {
+function ClientRow({ client, onStatusChange, onClientUpdate }) {
   const [expanded, setExpanded] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+
+  // Meta Action states
+  const [subscribing, setSubscribing] = useState(false);
+  const [registering, setRegistering] = useState(false);
+  const [actionSuccess, setActionSuccess] = useState(null);
+  const [actionError, setActionError] = useState(null);
+
+  // Local state to hide buttons once successfully completed
+  const [appSubscribedLocally, setAppSubscribedLocally] = useState(false);
+  const [phoneRegisteredLocally, setPhoneRegisteredLocally] = useState(false);
+
+  // Check if already connected/registered from Meta client data or CRM database
+  const isPhoneAlreadyConnected =
+    phoneRegisteredLocally ||
+    client.meta_phone_status === "CONNECTED" ||
+    client.phone_status === "CONNECTED" ||
+    (client.waba_connected && client.meta_status !== "error");
+
+  const isAppAlreadySubscribed =
+    appSubscribedLocally ||
+    client.waba_connected ||
+    client.meta_status === "connected";
+
+  const handleSubscribeApp = async (e) => {
+    e.stopPropagation();
+    if (!client.waba_id) {
+      setActionError("WABA ID not found for this client.");
+      return;
+    }
+    setSubscribing(true);
+    setActionError(null);
+    setActionSuccess(null);
+
+    const metaToken = import.meta.env.VITE_META_ACCESS_TOKEN || client.access_token;
+    try {
+      const res = await axios.post(
+        `https://graph.facebook.com/v22.0/${client.waba_id}/subscribed_apps`,
+        {},
+        {
+          headers: {
+            Authorization: `Bearer ${metaToken}`,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+      if (res.data?.success || res.status === 200) {
+        setAppSubscribedLocally(true);
+        setActionSuccess("App successfully subscribed to WABA webhooks!");
+        if (onClientUpdate) onClientUpdate();
+      } else {
+        setActionError("Failed to subscribe app: " + JSON.stringify(res.data));
+      }
+    } catch (err) {
+      const errMsg =
+        err?.response?.data?.error?.message ||
+        err?.message ||
+        "Failed to subscribe app to Meta WABA.";
+
+      // Meta returns specific message when already subscribed
+      if (
+        errMsg.toLowerCase().includes("already subscribed") ||
+        errMsg.toLowerCase().includes("already exists")
+      ) {
+        setAppSubscribedLocally(true);
+        setActionSuccess("App is already subscribed to this WABA! (Active)");
+        if (onClientUpdate) onClientUpdate();
+      } else {
+        setActionError(errMsg);
+      }
+    } finally {
+      setSubscribing(false);
+    }
+  };
+
+  const handleRegisterPhone = async (e) => {
+    e.stopPropagation();
+    if (!client.phone_number_id) {
+      setActionError("Phone Number ID not found for this client.");
+      return;
+    }
+    setRegistering(true);
+    setActionError(null);
+    setActionSuccess(null);
+
+    const metaToken = import.meta.env.VITE_META_ACCESS_TOKEN || client.access_token;
+    try {
+      const res = await axios.post(
+        `https://graph.facebook.com/v22.0/${client.phone_number_id}/register`,
+        {
+          messaging_product: "whatsapp",
+          pin: "123456",
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${metaToken}`,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+      if (res.data?.success || res.status === 200) {
+        setPhoneRegisteredLocally(true);
+        setActionSuccess("Phone number successfully registered and connected on WhatsApp!");
+        if (onClientUpdate) onClientUpdate();
+      } else {
+        setActionError("Failed to register phone: " + JSON.stringify(res.data));
+      }
+    } catch (err) {
+      const errMsg =
+        err?.response?.data?.error?.message ||
+        err?.message ||
+        "Failed to register phone on Meta.";
+
+      // Meta returns specific errors when phone is already registered/connected
+      if (
+        errMsg.toLowerCase().includes("already registered") ||
+        errMsg.toLowerCase().includes("already connected") ||
+        err?.response?.data?.error?.error_subcode === 2388091
+      ) {
+        setPhoneRegisteredLocally(true);
+        setActionSuccess("Phone number is already registered and active on WhatsApp!");
+        if (onClientUpdate) onClientUpdate();
+      } else {
+        setActionError(errMsg);
+      }
+    } finally {
+      setRegistering(false);
+    }
+  };
 
   const handleStatus = async (s) => {
     if (s === client.status || updating) return;
@@ -588,6 +719,74 @@ function ClientRow({ client, onStatusChange }) {
               value={client.total_messages ?? 0}
             />
           </div>
+
+          {/* ── Meta Quick Onboarding Actions (Subscribe App & Register Phone) ── */}
+          {(!isAppAlreadySubscribed || !isPhoneAlreadyConnected) && (
+            <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <span className="text-xs font-bold text-[#172033] flex items-center gap-1.5">
+                    <Zap size={14} className="text-amber-500" /> Pending WhatsApp Actions
+                  </span>
+                  <p className="text-[11px] text-[#64748B] mt-0.5">
+                    Complete one-time setup for this client's WhatsApp integration.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  {/* Button 1: Subscribe App (only if not already done) */}
+                  {!isAppAlreadySubscribed && (
+                    <button
+                      type="button"
+                      disabled={subscribing || !client.waba_id}
+                      onClick={handleSubscribeApp}
+                      title="Subscribes your Meta App to client's WABA webhooks"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-[#165DFF] hover:bg-blue-100/90 disabled:opacity-50 border border-blue-200/80 rounded-xl text-xs font-semibold transition cursor-pointer"
+                    >
+                      {subscribing ? (
+                        <Loader2 size={13} className="animate-spin text-[#165DFF]" />
+                      ) : (
+                        <Link2 size={13} />
+                      )}
+                      <span>Subscribe App</span>
+                    </button>
+                  )}
+
+                  {/* Button 2: Register Phone (only if not already done) */}
+                  {!isPhoneAlreadyConnected && (
+                    <button
+                      type="button"
+                      disabled={registering || !client.phone_number_id}
+                      onClick={handleRegisterPhone}
+                      title="Registers phone number with WhatsApp Cloud API (PIN: 123456)"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/90 disabled:opacity-50 border border-emerald-200/80 rounded-xl text-xs font-semibold transition cursor-pointer"
+                    >
+                      {registering ? (
+                        <Loader2 size={13} className="animate-spin text-emerald-700" />
+                      ) : (
+                        <Phone size={13} />
+                      )}
+                      <span>Register Phone</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Feedback messages */}
+              {actionSuccess && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-xs font-medium text-emerald-700 flex items-center gap-2">
+                  <Check size={14} className="text-emerald-600 shrink-0" />
+                  <span>{actionSuccess}</span>
+                </div>
+              )}
+              {actionError && (
+                <div className="bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 text-xs font-medium text-rose-700 flex items-center gap-2">
+                  <AlertTriangle size={14} className="text-rose-600 shrink-0" />
+                  <span>{actionError}</span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* ── CRM Status changer & Documents ── */}
           <div className="flex items-center justify-between flex-wrap gap-3 pt-2">
@@ -919,6 +1118,7 @@ export default function TechProviderClients() {
               key={c.id}
               client={c}
               onStatusChange={handleStatusChange}
+              onClientUpdate={() => load({ withLiveMeta: false, silent: true })}
             />
           ))}
         </div>

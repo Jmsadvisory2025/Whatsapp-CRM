@@ -1,9 +1,15 @@
 // SignIn.jsx
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mail, Eye, EyeOff } from 'lucide-react';
+import { Mail, Eye, EyeOff, ShieldCheck, Clock, ArrowLeft } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
-import { loginUser, clearError } from '../store/authSlice';
+import {
+    loginUser,
+    verifyLoginOtp,
+    resendLoginOtp,
+    cancelOtpStep,
+    clearError,
+} from '../store/authSlice';
 import jmsLogo from '../assets/jms.png';
 import SignInSimpleArt from '../components/ui/SignInSimpleArt';
 
@@ -16,6 +22,12 @@ const SignIn = () => {
     const [showPassword, setShowPassword] = useState(false);
     const [showNewPassword, setShowNewPassword] = useState(false);
 
+    // 2FA OTP states
+    const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
+    const [timeLeft, setTimeLeft] = useState(0);
+    const [resendCooldown, setResendCooldown] = useState(0);
+    const otpInputRefs = useRef([]);
+
     // Reset PIN states
     const [isResetMode, setIsResetMode] = useState(false);
     const [resetStep, setResetStep] = useState(1);
@@ -25,7 +37,51 @@ const SignIn = () => {
     const [isResetting, setIsResetting] = useState(false);
 
     const dispatch = useDispatch();
-    const { isLoading, error } = useSelector((state) => state.auth);
+    const {
+        isLoading,
+        isResendingOtp,
+        error,
+        requiresOtp,
+        otpExpiryTime,
+        otpMessage,
+        email: authEmail,
+    } = useSelector((state) => state.auth);
+
+    // 5-minute OTP expiry countdown
+    useEffect(() => {
+        if (!requiresOtp || !otpExpiryTime) {
+            setTimeLeft(0);
+            return;
+        }
+        const updateTimer = () => {
+            const remaining = Math.max(0, otpExpiryTime - Date.now());
+            setTimeLeft(remaining);
+        };
+        updateTimer();
+        const interval = setInterval(updateTimer, 1000);
+        return () => clearInterval(interval);
+    }, [requiresOtp, otpExpiryTime]);
+
+    // 30-second resend cooldown
+    useEffect(() => {
+        if (resendCooldown <= 0) return;
+        const timer = setTimeout(() => setResendCooldown((prev) => prev - 1), 1000);
+        return () => clearTimeout(timer);
+    }, [resendCooldown]);
+
+    // Focus first OTP box when entering OTP step
+    useEffect(() => {
+        if (requiresOtp && otpInputRefs.current[0]) {
+            otpInputRefs.current[0].focus();
+        }
+    }, [requiresOtp]);
+
+    const formatTime = (ms) => {
+        const totalSeconds = Math.floor(ms / 1000);
+        const minutes = Math.floor(totalSeconds / 60);
+        const seconds = totalSeconds % 60;
+        return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+    };
 
     const validateEmail = (email) => {
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -56,11 +112,84 @@ const SignIn = () => {
         if (!isValid) return;
 
         try {
-            await dispatch(loginUser({ email: email.trim(), password })).unwrap();
-            navigate('/');
+            const result = await dispatch(loginUser({ email: email.trim(), password })).unwrap();
+            if (result?.requires_otp) {
+                setOtpDigits(['', '', '', '', '', '']);
+                setResendCooldown(30);
+            } else {
+                navigate('/');
+            }
         } catch (error) {
             console.error('Login error:', error);
         }
+    };
+
+    const handleOtpChange = (index, value) => {
+        const cleaned = value.replace(/\D/g, '').slice(-1);
+        const next = [...otpDigits];
+        next[index] = cleaned;
+        setOtpDigits(next);
+        if (error) dispatch(clearError());
+        if (cleaned && index < 5 && otpInputRefs.current[index + 1]) {
+            otpInputRefs.current[index + 1].focus();
+        }
+    };
+
+    const handleOtpKeyDown = (index, e) => {
+        if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
+            if (otpInputRefs.current[index - 1]) {
+                otpInputRefs.current[index - 1].focus();
+            }
+        }
+    };
+
+    const handleOtpPaste = (e) => {
+        e.preventDefault();
+        const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+        if (!pasted) return;
+        const next = ['', '', '', '', '', ''];
+        for (let i = 0; i < pasted.length; i++) {
+            next[i] = pasted[i];
+        }
+        setOtpDigits(next);
+        if (error) dispatch(clearError());
+        const focusIdx = Math.min(pasted.length, 5);
+        if (otpInputRefs.current[focusIdx]) {
+            otpInputRefs.current[focusIdx].focus();
+        }
+    };
+
+    const handleVerifyOtp = async (e) => {
+        e.preventDefault();
+        const otp = otpDigits.join('');
+        if (otp.length !== 6) return;
+
+        try {
+            await dispatch(verifyLoginOtp({ email: authEmail || email.trim(), otp })).unwrap();
+            navigate('/');
+        } catch (err) {
+            console.error('OTP verification error:', err);
+        }
+    };
+
+    const handleResendOtp = async () => {
+        if (isResendingOtp || resendCooldown > 0) return;
+        try {
+            await dispatch(resendLoginOtp({ email: authEmail || email.trim() })).unwrap();
+            setOtpDigits(['', '', '', '', '', '']);
+            setResendCooldown(30);
+            if (otpInputRefs.current[0]) {
+                otpInputRefs.current[0].focus();
+            }
+        } catch (err) {
+            console.error('Resend OTP error:', err);
+        }
+    };
+
+    const handleBackToSignIn = () => {
+        dispatch(cancelOtpStep());
+        setOtpDigits(['', '', '', '', '', '']);
+        setResendCooldown(0);
     };
 
     const handleEmailChange = (e) => {
@@ -183,14 +312,35 @@ const SignIn = () => {
 
                                     {/* Title Header */}
                                     <div className="mb-5 text-left">
-                                        <h1 className="text-2xl sm:text-3xl font-bold text-[#172033] tracking-tight">
-                                            {isResetMode ? 'Reset Password' : 'Good to have you back.'}
-                                        </h1>
-                                        <p className="text-xs sm:text-sm text-[#64748B] mt-1.5 leading-relaxed font-normal">
-                                            {isResetMode
-                                                ? 'Recover access to your account securely'
-                                                : 'Your leads, customer conversations, and campaign activity are all ready when you are.'}
-                                        </p>
+                                        {requiresOtp && !isResetMode ? (
+                                            <>
+                                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-[#165DFF] text-[11px] font-semibold mb-3">
+                                                    <ShieldCheck size={14} />
+                                                    <span>2-Step Verification</span>
+                                                </div>
+                                                <h1 className="text-2xl sm:text-3xl font-bold text-[#172033] tracking-tight">
+                                                    Verify your email.
+                                                </h1>
+                                                <p className="text-xs sm:text-sm text-[#64748B] mt-1.5 leading-relaxed font-normal">
+                                                    We sent a 6-digit verification code to{' '}
+                                                    <span className="font-semibold text-[#172033]">
+                                                        {authEmail || email}
+                                                    </span>
+                                                    . Enter it below to complete sign in.
+                                                </p>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <h1 className="text-2xl sm:text-3xl font-bold text-[#172033] tracking-tight">
+                                                    {isResetMode ? 'Reset Password' : 'Good to have you back.'}
+                                                </h1>
+                                                <p className="text-xs sm:text-sm text-[#64748B] mt-1.5 leading-relaxed font-normal">
+                                                    {isResetMode
+                                                        ? 'Recover access to your account securely'
+                                                        : 'Your leads, customer conversations, and campaign activity are all ready when you are.'}
+                                                </p>
+                                            </>
+                                        )}
                                     </div>
 
                                     {error && (
@@ -199,6 +349,95 @@ const SignIn = () => {
                                         </div>
                                     )}
 
+                                    {requiresOtp && !isResetMode ? (
+                                        <form onSubmit={handleVerifyOtp} className="space-y-4">
+                                            {otpMessage && !error && (
+                                                <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-3.5 py-2.5 rounded-xl text-xs">
+                                                    {otpMessage}
+                                                </div>
+                                            )}
+
+                                            {/* 6-Digit OTP Input Boxes */}
+                                            <div>
+                                                <label className="text-xs font-medium text-[#172033] mb-2 block">
+                                                    6-Digit Verification Code
+                                                </label>
+                                                <div className="flex justify-between gap-2">
+                                                    {otpDigits.map((digit, idx) => (
+                                                        <input
+                                                            key={idx}
+                                                            ref={(el) => (otpInputRefs.current[idx] = el)}
+                                                            type="text"
+                                                            inputMode="numeric"
+                                                            maxLength={1}
+                                                            value={digit}
+                                                            onChange={(e) => handleOtpChange(idx, e.target.value)}
+                                                            onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                                                            onPaste={idx === 0 ? handleOtpPaste : undefined}
+                                                            disabled={isLoading}
+                                                            className="w-11 h-12 sm:w-12 sm:h-13 text-center text-lg font-bold text-[#172033] bg-white rounded-xl border border-[#E5E7EB] focus:border-[#165DFF] focus:ring-2 focus:ring-[#165DFF]/15 outline-none transition-all"
+                                                        />
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            {/* Expiry Countdown */}
+                                            <div className="flex items-center justify-between text-xs pt-0.5">
+                                                {timeLeft > 0 ? (
+                                                    <span className="inline-flex items-center gap-1.5 text-[#64748B]">
+                                                        <Clock size={13} className="text-amber-500" />
+                                                        Code expires in{' '}
+                                                        <strong className="text-[#172033]">{formatTime(timeLeft)}</strong>
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-red-600 font-medium">
+                                                        Code expired. Please request a new one.
+                                                    </span>
+                                                )}
+
+                                                <button
+                                                    type="button"
+                                                    onClick={handleResendOtp}
+                                                    disabled={isResendingOtp || resendCooldown > 0}
+                                                    className="text-[#165DFF] hover:underline font-medium cursor-pointer disabled:text-slate-400 disabled:no-underline disabled:cursor-not-allowed"
+                                                >
+                                                    {isResendingOtp
+                                                        ? 'Sending...'
+                                                        : resendCooldown > 0
+                                                        ? `Resend in ${resendCooldown}s`
+                                                        : 'Resend Code'}
+                                                </button>
+                                            </div>
+
+                                            {/* Verify Button */}
+                                            <button
+                                                type="submit"
+                                                disabled={isLoading || otpDigits.join('').length !== 6 || timeLeft === 0}
+                                                className="w-full !mt-3 py-3 px-4 text-xs font-semibold rounded-xl text-white bg-[#165DFF] hover:bg-[#1247CC] active:bg-[#0D38A8] transition-all shadow-md shadow-blue-500/25 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+                                            >
+                                                {isLoading ? (
+                                                    <div className="flex items-center justify-center gap-2">
+                                                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                                                        <span>Verifying...</span>
+                                                    </div>
+                                                ) : (
+                                                    <span>Verify &amp; Sign In &rarr;</span>
+                                                )}
+                                            </button>
+
+                                            {/* Back to Sign In */}
+                                            <div className="pt-1 text-center">
+                                                <button
+                                                    type="button"
+                                                    onClick={handleBackToSignIn}
+                                                    className="inline-flex items-center gap-1.5 text-xs text-[#64748B] hover:text-[#172033] font-medium cursor-pointer"
+                                                >
+                                                    <ArrowLeft size={13} />
+                                                    <span>Back to Sign In</span>
+                                                </button>
+                                            </div>
+                                        </form>
+                                    ) : (
                                     <form onSubmit={handleLogin} className="space-y-4">
                                         {!isResetMode ? (
                                             <>
@@ -424,6 +663,7 @@ const SignIn = () => {
                                             </div>
                                         )}
                                     </form>
+                                    )}
                                 </div>
                             </div>
                         </main>

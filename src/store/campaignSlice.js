@@ -76,12 +76,22 @@ export const sendCampaign = createAsyncThunk(
 // ── Thunk: fetch past campaigns ───────────────────────────────────────────────
 export const fetchCampaigns = createAsyncThunk(
   "campaign/fetchAll",
-  async (_, { getState, rejectWithValue }) => {
+  async (params = {}, { getState, rejectWithValue }) => {
     const token = getToken(getState);
     if (!token) return rejectWithValue("No auth token");
 
     try {
-      const resp = await fetch(`${API_BASE_URL}/api/campaigns/`, {
+      const queryParams = new URLSearchParams();
+      if (params.page) queryParams.set("page", params.page);
+      if (params.pageSize || params.page_size) {
+        queryParams.set("page_size", params.pageSize || params.page_size);
+      }
+      if (params.search) queryParams.set("search", params.search);
+
+      const qs = queryParams.toString();
+      const url = `${API_BASE_URL}/api/campaigns/${qs ? `?${qs}` : ""}`;
+
+      const resp = await fetch(url, {
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
@@ -89,7 +99,7 @@ export const fetchCampaigns = createAsyncThunk(
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Failed to fetch campaigns");
-      return data.results ?? data ?? [];
+      return data;
     } catch (err) {
       return rejectWithValue(err.message);
     }
@@ -102,6 +112,14 @@ const campaignSlice = createSlice({
   initialState: {
     approvedTemplates: [],
     campaigns: [],
+    campaignPagination: {
+      count: 0,
+      totalPages: 1,
+      currentPage: 1,
+      pageSize: 10,
+      hasNext: false,
+      hasPrevious: false,
+    },
     campaignStatsMap: {},
     isFetchingTemplates: false,
     isSending: false,
@@ -162,7 +180,30 @@ const campaignSlice = createSlice({
       })
       .addCase(fetchCampaigns.fulfilled, (state, action) => {
         state.isFetchingCampaigns = false;
-        state.campaigns = action.payload;
+        const payload = action.payload;
+        if (Array.isArray(payload)) {
+          state.campaigns = payload;
+          state.campaignPagination = {
+            count: payload.length,
+            totalPages: 1,
+            currentPage: 1,
+            pageSize: payload.length || 10,
+            hasNext: false,
+            hasPrevious: false,
+          };
+        } else if (payload && Array.isArray(payload.results)) {
+          state.campaigns = payload.results;
+          state.campaignPagination = {
+            count: payload.count ?? payload.results.length,
+            totalPages: payload.total_pages ?? Math.ceil((payload.count || payload.results.length) / (payload.page_size || 10)),
+            currentPage: payload.current_page ?? 1,
+            pageSize: payload.page_size ?? 10,
+            hasNext: Boolean(payload.has_next),
+            hasPrevious: Boolean(payload.has_previous),
+          };
+        } else {
+          state.campaigns = [];
+        }
       })
       .addCase(fetchCampaigns.rejected, (state, action) => {
         state.isFetchingCampaigns = false;

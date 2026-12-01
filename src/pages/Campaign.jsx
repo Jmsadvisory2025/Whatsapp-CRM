@@ -36,6 +36,8 @@ import {
   ArrowRight,
   ArrowLeft,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Globe,
   Copy,
 } from "lucide-react";
@@ -378,6 +380,14 @@ const Campaign = () => {
   const {
     approvedTemplates,
     campaigns,
+    campaignPagination = {
+      count: 0,
+      totalPages: 1,
+      currentPage: 1,
+      pageSize: 10,
+      hasNext: false,
+      hasPrevious: false,
+    },
     campaignStatsMap = {},
     isFetchingTemplates,
     isSending,
@@ -395,6 +405,8 @@ const Campaign = () => {
   const [currentStep, setCurrentStep] = useState(1);
   const [analyticsTemplate, setAnalyticsTemplate] = useState(null);
   const [historySearch, setHistorySearch] = useState("");
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPageSize, setHistoryPageSize] = useState(10);
 
   const [campaignName, setCampaignName] = useState("");
   const [selectedTemplateId, setSelectedTemplateId] = useState(null);
@@ -734,15 +746,19 @@ const Campaign = () => {
 
   useEffect(() => {
     if (tab === "history") {
-      if (!campaigns || campaigns.length === 0) {
-        dispatch(fetchCampaigns());
-      }
+      dispatch(
+        fetchCampaigns({
+          page: historyPage,
+          pageSize: historyPageSize,
+          search: historySearch.trim() || undefined,
+        })
+      );
     } else {
       if (!approvedTemplates || approvedTemplates.length === 0) {
         dispatch(fetchApprovedTemplates());
       }
     }
-  }, [dispatch, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dispatch, tab, historyPage, historyPageSize, historySearch]);
 
   useEffect(() => {
     if (sendSuccess || sendError) {
@@ -2280,12 +2296,18 @@ const Campaign = () => {
                 type="text"
                 placeholder="Search campaign or template..."
                 value={historySearch}
-                onChange={(e) => setHistorySearch(e.target.value)}
+                onChange={(e) => {
+                  setHistorySearch(e.target.value);
+                  setHistoryPage(1);
+                }}
                 className="w-full pl-8 pr-7 py-2 text-xs bg-slate-50/80 focus:bg-white rounded-xl border border-slate-300 focus:border-[#165DFF] focus:ring-2 focus:ring-[#165DFF]/10 text-[#172033] placeholder:text-[#94A3B8] outline-none transition-all"
               />
               {historySearch && (
                 <button
-                  onClick={() => setHistorySearch("")}
+                  onClick={() => {
+                    setHistorySearch("");
+                    setHistoryPage(1);
+                  }}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#172033] cursor-pointer"
                 >
                   <X size={13} />
@@ -2294,9 +2316,9 @@ const Campaign = () => {
             </div>
 
             <div className="flex items-center gap-2 text-xs text-[#64748B]">
-              <span className="font-semibold text-[#172033]">Campaigns</span>
+              <span className="font-semibold text-[#172033]">Total Campaigns</span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-[#165DFF] border border-blue-100 tabular-nums">
-                {filteredCampaigns.length}
+                {campaignPagination?.count ?? filteredCampaigns.length}
               </span>
             </div>
           </div>
@@ -2508,6 +2530,81 @@ const Campaign = () => {
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {/* ─────────────────────────────────────────────────────────
+             CAMPAIGN HISTORY PAGINATION
+          ───────────────────────────────────────────────────────── */}
+          {((campaignPagination?.count ?? filteredCampaigns.length) > 0) && (
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <p className="text-xs text-[#64748B]">
+                  Showing{" "}
+                  <span className="font-semibold text-[#172033]">
+                    {Math.min(
+                      (historyPage - 1) * historyPageSize + 1,
+                      campaignPagination?.count ?? filteredCampaigns.length
+                    )}
+                  </span>
+                  {" "}-{" "}
+                  <span className="font-semibold text-[#172033]">
+                    {Math.min(
+                      historyPage * historyPageSize,
+                      campaignPagination?.count ?? filteredCampaigns.length
+                    )}
+                  </span>
+                  {" "}of{" "}
+                  <span className="font-semibold text-[#172033]">
+                    {campaignPagination?.count ?? filteredCampaigns.length}
+                  </span>
+                </p>
+
+                <div className="flex items-center gap-1.5 text-xs text-[#64748B]">
+                  <span className="text-[11px]">Rows:</span>
+                  <select
+                    value={historyPageSize}
+                    onChange={(e) => {
+                      setHistoryPageSize(Number(e.target.value));
+                      setHistoryPage(1);
+                    }}
+                    className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-[#172033] font-medium outline-none focus:border-[#165DFF] cursor-pointer"
+                  >
+                    <option value={10}>10</option>
+                    <option value={20}>20</option>
+                    <option value={50}>50</option>
+                  </select>
+                </div>
+              </div>
+
+              {(campaignPagination?.totalPages > 1 || (campaignPagination?.count ?? filteredCampaigns.length) > historyPageSize) && (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                    disabled={historyPage <= 1 || isFetchingCampaigns}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-medium text-[#172033] hover:border-[#165DFF]/40 hover:text-[#165DFF] disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+                  >
+                    <ChevronLeft size={14} />
+                    Previous
+                  </button>
+
+                  <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-[#172033]">
+                    {historyPage} / {campaignPagination?.totalPages || Math.ceil((campaignPagination?.count || 1) / historyPageSize)}
+                  </div>
+
+                  <button
+                    onClick={() => setHistoryPage((p) => p + 1)}
+                    disabled={
+                      historyPage >= (campaignPagination?.totalPages || Math.ceil((campaignPagination?.count || 1) / historyPageSize)) ||
+                      isFetchingCampaigns
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-medium text-[#172033] hover:border-[#165DFF]/40 hover:text-[#165DFF] disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+                  >
+                    Next
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

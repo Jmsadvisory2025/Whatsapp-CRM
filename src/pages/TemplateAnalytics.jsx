@@ -156,8 +156,6 @@ const TemplateAnalytics = () => {
 
     try {
       const queryParams = new URLSearchParams();
-      if (wabaId) queryParams.append("waba_id", wabaId);
-      if (metaToken) queryParams.append("access_token", metaToken);
 
       const metaId =
         activeTemplate.meta_template_id ||

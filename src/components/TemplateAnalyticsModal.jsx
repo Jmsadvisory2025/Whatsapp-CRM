@@ -52,8 +52,8 @@ const TemplateAnalyticsModal = ({ template, onClose }) => {
       setErrorDetails(null);
       try {
         const queryParams = new URLSearchParams();
-        if (wabaId) queryParams.append("waba_id", wabaId);
-        if (metaToken) queryParams.append("access_token", metaToken);
+
+
 
         if (template?.template_id) {
           queryParams.append("template_id", template.template_id);

@@ -5,8 +5,32 @@ import {
   RouterProvider,
   Navigate,
 } from "react-router-dom";
+import axios from "axios";
 import { store } from './store/store';
+import { logout } from './store/authSlice';
 import LoaderDemo from "./components/ui/ProfessionalMedicalLoader ";
+
+// Global 401 handler: if a session is invalidated (pre-2FA token or new login elsewhere),
+// immediately clear local auth state and redirect to /signin.
+axios.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error?.response?.status === 401) {
+      const requestUrl = error?.config?.url || "";
+      const isAuthEndpoint =
+        requestUrl.includes("/api/auth/login") ||
+        requestUrl.includes("/api/auth/verify-otp") ||
+        requestUrl.includes("/api/auth/resend-otp");
+      if (!isAuthEndpoint && localStorage.getItem("accessToken")) {
+        store.dispatch(logout());
+        if (window.location.pathname !== "/signin") {
+          window.location.replace("/signin");
+        }
+      }
+    }
+    return Promise.reject(error);
+  }
+);
 
 const TechProviderClients = lazy(() => import("./pages/TechProviderClients"));
 const LandingPage = lazy(() => import("./pages/LandingPage"));
