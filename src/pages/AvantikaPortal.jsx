@@ -219,6 +219,10 @@ const AvantikaPortal = () => {
   const [historyFilters, setHistoryFilters] = useState({
     campaign_run_id: "",
     template_id: "",
+    status: "",
+    search: "",
+    date_from: "",
+    date_to: "",
     page: 1,
     page_size: 50,
   });
@@ -564,6 +568,10 @@ const AvantikaPortal = () => {
         const data = await fetchAvantikaHistory({
           campaign_run_id: f.campaign_run_id.trim(),
           template_id: f.template_id.trim(),
+          status: f.status,
+          search: f.search.trim(),
+          date_from: f.date_from,
+          date_to: f.date_to,
           page: f.page,
           page_size: f.page_size,
         });
@@ -578,8 +586,21 @@ const AvantikaPortal = () => {
   );
 
   useEffect(() => {
-    if (activePage === "history") loadHistory();
-  }, [activePage, historyFilters.page, historyFilters.page_size]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (activePage !== "history") return;
+    const timer = setTimeout(() => {
+      loadHistory();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [
+    activePage,
+    historyFilters.search,
+    historyFilters.status,
+    historyFilters.date_from,
+    historyFilters.date_to,
+    historyFilters.campaign_run_id,
+    historyFilters.page,
+    historyFilters.page_size,
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const jumpToHistoryWithRunId = (runId) => {
     const next = { ...historyFilters, campaign_run_id: runId, page: 1 };
@@ -1578,17 +1599,30 @@ const AvantikaPortal = () => {
               <div className="space-y-5">
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3.5">
                   {[
-                    { label: "Total", value: report.total, color: "text-[#172033]", icon: Users, bg: "bg-slate-100 text-slate-600" },
-                    { label: "Sent", value: report.sent, color: "text-amber-600", icon: Send, bg: "bg-amber-50 text-amber-600" },
-                    { label: "Delivered", value: report.delivered, sub: `${deliveryRate}% rate`, color: "text-emerald-600", icon: CheckCheck, bg: "bg-emerald-50 text-emerald-600" },
-                    { label: "Read", value: report.read, sub: `${readRate}% rate`, color: "text-[#165DFF]", icon: Eye, bg: "bg-blue-50 text-[#165DFF]" },
-                    { label: "Failed", value: report.failed, color: "text-red-600", icon: XCircle, bg: "bg-red-50 text-red-600" },
+                    { label: "Total", statusKey: "", value: report.total, color: "text-[#172033]", icon: Users, bg: "bg-slate-100 text-slate-600" },
+                    { label: "Sent", statusKey: "sent", value: report.sent, color: "text-amber-600", icon: Send, bg: "bg-amber-50 text-amber-600" },
+                    { label: "Delivered", statusKey: "delivered", value: report.delivered, sub: `${deliveryRate}% rate`, color: "text-emerald-600", icon: CheckCheck, bg: "bg-emerald-50 text-emerald-600" },
+                    { label: "Read", statusKey: "read", value: report.read, sub: `${readRate}% rate`, color: "text-[#165DFF]", icon: Eye, bg: "bg-blue-50 text-[#165DFF]" },
+                    { label: "Failed", statusKey: "failed", value: report.failed, color: "text-red-600", icon: XCircle, bg: "bg-red-50 text-red-600" },
                   ].map((stat) => {
                     const Icon = stat.icon;
+                    const isSelected = historyFilters.status === stat.statusKey;
                     return (
-                      <div
+                      <button
                         key={stat.label}
-                        className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex items-start justify-between"
+                        type="button"
+                        onClick={() =>
+                          setHistoryFilters((p) => ({
+                            ...p,
+                            page: 1,
+                            status: stat.statusKey,
+                          }))
+                        }
+                        className={`text-left bg-white rounded-2xl border p-4 shadow-xs flex items-start justify-between transition-all cursor-pointer ${
+                          isSelected
+                            ? "border-[#165DFF] ring-2 ring-[#165DFF]/15"
+                            : "border-slate-200/90 hover:border-slate-300"
+                        }`}
                       >
                         <div>
                           <p className="text-[11px] font-medium text-[#64748B]">
@@ -1606,90 +1640,142 @@ const AvantikaPortal = () => {
                         <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${stat.bg}`}>
                           <Icon size={16} />
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
 
-                <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-wrap items-end gap-3">
-                  <div className="flex-1 min-w-[200px]">
-                    <label className="block text-[11px] font-medium text-[#64748B] mb-1">
-                      Campaign Run ID
-                    </label>
+                <div className="bg-white rounded-2xl border border-slate-200/90 p-3 shadow-xs flex flex-wrap lg:flex-nowrap items-center gap-2.5">
+                  {/* Search */}
+                  <div className="relative flex-1 min-w-[180px]">
+                    <Search
+                      size={14}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                    />
                     <input
                       type="text"
-                      value={historyFilters.campaign_run_id}
-                      onChange={(e) =>
-                        setHistoryFilters((p) => ({
-                          ...p,
-                          campaign_run_id: e.target.value,
-                        }))
-                      }
-                      placeholder="Filter by UUID..."
-                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-                    />
-                  </div>
-                  <div className="w-32">
-                    <label className="block text-[11px] font-medium text-[#64748B] mb-1">
-                      Template ID
-                    </label>
-                    <input
-                      type="number"
-                      value={historyFilters.template_id}
-                      onChange={(e) =>
-                        setHistoryFilters((p) => ({
-                          ...p,
-                          template_id: e.target.value,
-                        }))
-                      }
-                      placeholder="Optional"
-                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-                    />
-                  </div>
-                  <div className="w-28">
-                    <label className="block text-[11px] font-medium text-[#64748B] mb-1">
-                      Per Page
-                    </label>
-                    <select
-                      value={historyFilters.page_size}
+                      value={historyFilters.search}
                       onChange={(e) =>
                         setHistoryFilters((p) => ({
                           ...p,
                           page: 1,
-                          page_size: Number(e.target.value),
+                          search: e.target.value,
                         }))
                       }
-                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
-                    >
-                      {[50, 100, 200, 500].map((n) => (
-                        <option key={n} value={n}>
-                          {n}
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="Search phone or name..."
+                      className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#165DFF]/20 focus:border-[#165DFF]"
+                    />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = { ...historyFilters, page: 1 };
-                      setHistoryFilters(next);
-                      loadHistory(next);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#165DFF] hover:bg-[#1249CC] text-white text-xs font-semibold shadow-xs cursor-pointer"
+
+                  {/* Status */}
+                  <select
+                    value={historyFilters.status}
+                    onChange={(e) =>
+                      setHistoryFilters((p) => ({
+                        ...p,
+                        page: 1,
+                        status: e.target.value,
+                      }))
+                    }
+                    className="w-32 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#165DFF]/20 focus:border-[#165DFF] cursor-pointer"
                   >
-                    <Search size={14} /> Apply
-                  </button>
+                    <option value="">All Status</option>
+                    <option value="sent">Sent</option>
+                    <option value="delivered">Delivered</option>
+                    <option value="read">Read</option>
+                    <option value="failed">Failed</option>
+                  </select>
+
+                  {/* Compact From - To Date Range */}
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-200 bg-[#FAFAFC]">
+                    <span className="text-[11px] font-medium text-[#64748B]">From</span>
+                    <input
+                      type="date"
+                      value={historyFilters.date_from}
+                      onChange={(e) =>
+                        setHistoryFilters((p) => ({
+                          ...p,
+                          page: 1,
+                          date_from: e.target.value,
+                        }))
+                      }
+                      className="bg-transparent text-xs text-[#172033] py-0.5 focus:outline-none cursor-pointer"
+                    />
+                    <span className="text-slate-300">–</span>
+                    <span className="text-[11px] font-medium text-[#64748B]">To</span>
+                    <input
+                      type="date"
+                      value={historyFilters.date_to}
+                      onChange={(e) =>
+                        setHistoryFilters((p) => ({
+                          ...p,
+                          page: 1,
+                          date_to: e.target.value,
+                        }))
+                      }
+                      className="bg-transparent text-xs text-[#172033] py-0.5 focus:outline-none cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Per Page */}
+                  <select
+                    value={historyFilters.page_size}
+                    onChange={(e) =>
+                      setHistoryFilters((p) => ({
+                        ...p,
+                        page: 1,
+                        page_size: Number(e.target.value),
+                      }))
+                    }
+                    className="w-20 px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-white cursor-pointer"
+                    title="Records per page"
+                  >
+                    {[50, 100, 200, 500].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+
+                  {/* Reset */}
+                  {(historyFilters.search ||
+                    historyFilters.status ||
+                    historyFilters.date_from ||
+                    historyFilters.date_to ||
+                    historyFilters.campaign_run_id) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setHistoryFilters({
+                          campaign_run_id: "",
+                          template_id: "",
+                          status: "",
+                          search: "",
+                          date_from: "",
+                          date_to: "",
+                          page: 1,
+                          page_size: 50,
+                        })
+                      }
+                      className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-[#64748B] cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  )}
+
+                  {/* Refresh */}
                   <button
                     type="button"
                     onClick={() => loadHistory()}
                     disabled={historyLoading}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-[#172033] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-[#172033] cursor-pointer flex-shrink-0"
+                    title="Refresh live status"
                   >
                     <RefreshCw
                       size={14}
                       className={historyLoading ? "animate-spin" : ""}
                     />
-                    Refresh
+                    <span className="hidden xl:inline">Refresh</span>
                   </button>
                 </div>
 
@@ -1710,20 +1796,19 @@ const AvantikaPortal = () => {
                           <th className="px-4 py-3 font-semibold">Status</th>
                           <th className="px-4 py-3 font-semibold">Run ID</th>
                           <th className="px-4 py-3 font-semibold">Sent At</th>
-                          <th className="px-4 py-3 font-semibold">Error</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {historyLoading ? (
                           <tr>
-                            <td colSpan={6} className="px-4 py-12 text-center text-[#64748B]">
+                            <td colSpan={5} className="px-4 py-12 text-center text-[#64748B]">
                               <Loader2 size={18} className="animate-spin inline mr-2" />
                               Loading history...
                             </td>
                           </tr>
                         ) : rows.length === 0 ? (
                           <tr>
-                            <td colSpan={6} className="px-4 py-12 text-center text-[#64748B]">
+                            <td colSpan={5} className="px-4 py-12 text-center text-[#64748B]">
                               No campaign records found.
                             </td>
                           </tr>
@@ -1737,7 +1822,18 @@ const AvantikaPortal = () => {
                                 {row.name || "-"}
                               </td>
                               <td className="px-4 py-3">
-                                <StatusBadge status={row.status} />
+                                {row.status?.toLowerCase() === "failed" &&
+                                row.error_message &&
+                                !String(row.error_message).startsWith("wamid:") ? (
+                                  <span className="group relative inline-flex items-center cursor-help">
+                                    <StatusBadge status={row.status} />
+                                    <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-0 top-full mt-1.5 w-64 px-3 py-2 rounded-xl bg-[#172033] text-white text-[11px] font-normal shadow-lg z-30 leading-relaxed whitespace-normal">
+                                      {row.error_message}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <StatusBadge status={row.status} />
+                                )}
                               </td>
                               <td className="px-4 py-3 font-mono text-[11px] text-[#64748B]">
                                 {row.campaign_run_id
@@ -1748,9 +1844,6 @@ const AvantikaPortal = () => {
                                 {row.sent_at
                                   ? new Date(row.sent_at).toLocaleString()
                                   : "-"}
-                              </td>
-                              <td className="px-4 py-3 text-red-600 max-w-xs truncate">
-                                {row.error_message || "-"}
                               </td>
                             </tr>
                           ))

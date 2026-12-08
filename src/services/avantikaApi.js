@@ -70,6 +70,10 @@ export const fetchAvantikaHistory = async (params = {}) => {
   const cleanParams = {};
   if (params.campaign_run_id) cleanParams.campaign_run_id = params.campaign_run_id;
   if (params.template_id) cleanParams.template_id = params.template_id;
+  if (params.status) cleanParams.status = params.status;
+  if (params.search) cleanParams.search = params.search;
+  if (params.date_from) cleanParams.date_from = params.date_from;
+  if (params.date_to) cleanParams.date_to = params.date_to;
   if (params.page) cleanParams.page = params.page;
   if (params.page_size) cleanParams.page_size = params.page_size;
 
