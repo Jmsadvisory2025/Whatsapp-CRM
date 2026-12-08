@@ -5,6 +5,8 @@ import Sidebar from "./Sidebar";
 import { Menu } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { fetchMe } from "../../store/authSlice";
+import { isJaivikUser } from "../../services/avantikaApi";
+import AvantikaPortal from "../../pages/AvantikaPortal";
 
 const AppLayout = () => {
   const [isSidebarOpen, setSidebarOpen] = useState(false);
@@ -14,7 +16,7 @@ const AppLayout = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
-  const { accessToken, waba_connected } = useSelector((s) => s.auth);
+  const { accessToken, waba_connected, phone_number_id } = useSelector((s) => s.auth);
   const wabaConnected =
     waba_connected ?? localStorage.getItem("wabaConnected") === "true";
 
@@ -42,6 +44,11 @@ const AppLayout = () => {
 
   if (!initialAuthChecked) {
     return null;
+  }
+
+  // Dedicated portal for Jaivik / Avantika phone_number_id (no default CRM sidebar)
+  if (isJaivikUser(phone_number_id)) {
+    return <AvantikaPortal />;
   }
 
   return (
