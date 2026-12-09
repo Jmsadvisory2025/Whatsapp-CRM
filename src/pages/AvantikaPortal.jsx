@@ -657,14 +657,18 @@ const AvantikaPortal = () => {
       : showAddressPreview;
 
   useEffect(() => {
-    if (activePage !== "campaign" || wizardStep !== 3 || mediaType !== "image") {
+    if (
+      activePage !== "campaign" ||
+      mediaType !== "image" ||
+      (wizardStep !== 1 && wizardStep !== 3)
+    ) {
       return;
     }
     if (!baseImage && !templateSaved) return;
+    if (isPlacing) return;
 
     let cancelled = false;
-
-    const loadPilPreview = async () => {
+    const timer = setTimeout(async () => {
       setPilPreviewLoading(true);
       try {
         const fd = new FormData();
@@ -691,12 +695,11 @@ const AvantikaPortal = () => {
       } finally {
         if (!cancelled) setPilPreviewLoading(false);
       }
-    };
-
-    loadPilPreview();
+    }, wizardStep === 1 ? 250 : 0);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [
     activePage,
@@ -704,6 +707,8 @@ const AvantikaPortal = () => {
     mediaType,
     baseImage,
     templateSaved,
+    templateForm,
+    isPlacing,
     previewContactIdx,
     csvContacts.length,
     showAddrForActive,
@@ -715,20 +720,7 @@ const AvantikaPortal = () => {
       <div className="w-full flex flex-col items-center">
         {mediaType === "image" && (
           <>
-            {!interactive && pilPreviewUrl ? (
-              <div className="flex flex-col items-center relative">
-                {pilPreviewLoading && (
-                  <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10">
-                    <Loader2 size={22} className="animate-spin text-[#165DFF]" />
-                  </div>
-                )}
-                <img
-                  src={pilPreviewUrl}
-                  alt="Exact WhatsApp PIL preview"
-                  className="block max-h-[600px] w-auto max-w-full object-contain"
-                />
-              </div>
-            ) : baseImagePreview ? (
+            {baseImagePreview || pilPreviewUrl ? (
               <div className="flex flex-col items-center">
                 <div
                   onPointerDown={interactive ? (e) => handleImagePointerDown(e, imgRef) : undefined}
@@ -736,18 +728,24 @@ const AvantikaPortal = () => {
                   onPointerUp={interactive ? handleImagePointerUp : undefined}
                   onPointerCancel={interactive ? handleImagePointerUp : undefined}
                   style={{ touchAction: interactive ? "none" : "auto" }}
-                  className={`relative inline-block overflow-hidden select-none ${interactive ? "cursor-crosshair" : ""
-                    }`}
+                  className={`relative inline-block overflow-hidden select-none ${
+                    interactive ? "cursor-crosshair" : ""
+                  }`}
                 >
+                  {pilPreviewLoading && !isPlacing && (
+                    <div className="absolute top-2 right-2 bg-white/90 rounded-full p-1.5 shadow-xs z-10 pointer-events-none">
+                      <Loader2 size={14} className="animate-spin text-[#165DFF]" />
+                    </div>
+                  )}
                   <img
                     ref={interactive ? imgRef : undefined}
-                    src={baseImagePreview}
+                    src={!isPlacing && pilPreviewUrl ? pilPreviewUrl : baseImagePreview}
                     alt="Template preview"
                     onLoad={interactive ? syncImgMetrics : undefined}
                     draggable={false}
                     className="block max-h-[600px] w-auto max-w-full object-contain pointer-events-none"
                   />
-                  {imgMetrics.naturalWidth > 0 && (
+                  {(isPlacing || !pilPreviewUrl) && imgMetrics.naturalWidth > 0 && (
                     <div
                       style={{
                         left: interactive
@@ -803,12 +801,12 @@ const AvantikaPortal = () => {
                     </div>
                   )}
                 </div>
-                <div className="flex items-center justify-between text-[10px] text-[#64748B] px-1">
+                <div className="flex items-center justify-between text-[10px] text-[#64748B] px-1 mt-1">
                   <span>
                     X: {templateForm.name_x}px, Y: {templateForm.name_y}px
                   </span>
                   {imgMetrics.naturalWidth > 0 && (
-                    <span>
+                    <span className="ml-3">
                       {imgMetrics.naturalWidth}×{imgMetrics.naturalHeight}
                     </span>
                   )}
