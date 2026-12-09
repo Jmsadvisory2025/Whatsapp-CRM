@@ -681,7 +681,9 @@ const AvantikaPortal = () => {
           "sample_address",
           showAddrForActive ? activePreviewContact.address || "" : ""
         );
-        fd.append("sample_phone", activePreviewContact.phone || "Phone number");
+        const cleanSamplePhone = (activePreviewContact.phone || "Phone number")
+          .replace(/[\s\-()]/g, "");
+        fd.append("sample_phone", cleanSamplePhone);
 
         const blob = await fetchAvantikaPreview(fd);
         if (cancelled) return;
@@ -728,9 +730,8 @@ const AvantikaPortal = () => {
                   onPointerUp={interactive ? handleImagePointerUp : undefined}
                   onPointerCancel={interactive ? handleImagePointerUp : undefined}
                   style={{ touchAction: interactive ? "none" : "auto" }}
-                  className={`relative inline-block overflow-hidden select-none ${
-                    interactive ? "cursor-crosshair" : ""
-                  }`}
+                  className={`relative inline-block overflow-hidden select-none ${interactive ? "cursor-crosshair" : ""
+                    }`}
                 >
                   {pilPreviewLoading && !isPlacing && (
                     <div className="absolute top-2 right-2 bg-white/90 rounded-full p-1.5 shadow-xs z-10 pointer-events-none">
@@ -1458,8 +1459,8 @@ const AvantikaPortal = () => {
                           {csvFile
                             ? formatBytes(csvFile.size)
                             : mediaType === "image"
-                            ? "phone, name, address"
-                            : "phone, name"}
+                              ? "phone, name, address"
+                              : "phone, name"}
                         </span>
                         <input
                           type="file"
@@ -1692,11 +1693,10 @@ const AvantikaPortal = () => {
                             status: stat.statusKey,
                           }))
                         }
-                        className={`text-left bg-white rounded-2xl border p-4 shadow-xs flex items-start justify-between transition-all cursor-pointer ${
-                          isSelected
+                        className={`text-left bg-white rounded-2xl border p-4 shadow-xs flex items-start justify-between transition-all cursor-pointer ${isSelected
                             ? "border-[#165DFF] ring-2 ring-[#165DFF]/15"
                             : "border-slate-200/90 hover:border-slate-300"
-                        }`}
+                          }`}
                       >
                         <div>
                           <p className="text-[11px] font-medium text-[#64748B]">
@@ -1817,25 +1817,25 @@ const AvantikaPortal = () => {
                     historyFilters.date_from ||
                     historyFilters.date_to ||
                     historyFilters.campaign_run_id) && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setHistoryFilters({
-                          campaign_run_id: "",
-                          template_id: "",
-                          status: "",
-                          search: "",
-                          date_from: "",
-                          date_to: "",
-                          page: 1,
-                          page_size: 50,
-                        })
-                      }
-                      className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-[#64748B] cursor-pointer"
-                    >
-                      Reset
-                    </button>
-                  )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHistoryFilters({
+                            campaign_run_id: "",
+                            template_id: "",
+                            status: "",
+                            search: "",
+                            date_from: "",
+                            date_to: "",
+                            page: 1,
+                            page_size: 50,
+                          })
+                        }
+                        className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-[#64748B] cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
 
                   {/* Refresh */}
                   <button
@@ -1897,8 +1897,8 @@ const AvantikaPortal = () => {
                               </td>
                               <td className="px-4 py-3">
                                 {row.status?.toLowerCase() === "failed" &&
-                                row.error_message &&
-                                !String(row.error_message).startsWith("wamid:") ? (
+                                  row.error_message &&
+                                  !String(row.error_message).startsWith("wamid:") ? (
                                   <span className="group relative inline-flex items-center cursor-help">
                                     <StatusBadge status={row.status} />
                                     <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-0 top-full mt-1.5 w-64 px-3 py-2 rounded-xl bg-[#172033] text-white text-[11px] font-normal shadow-lg z-30 leading-relaxed whitespace-normal">
