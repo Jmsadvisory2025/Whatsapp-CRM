@@ -61,8 +61,8 @@ const AVANTIKA_FONT_FACE_CSS = FONT_OPTIONS.map(
   (f) => `
 @font-face {
   font-family: '${f.family}';
-  src: local('${f.local}'), url('/fonts/${f.value}') format('truetype');
-  font-weight: normal;
+  src: url('/fonts/${f.value}') format('truetype');
+  font-weight: 400;
   font-style: normal;
   font-display: swap;
 }`
@@ -689,6 +689,11 @@ const AvantikaPortal = () => {
                         transformOrigin: "top center",
                         color: templateForm.text_color || "#000000",
                         gap: "12px",
+                        fontSynthesis: "none",
+                        fontVariationSettings: '"wght" 350',
+                        textRendering: "geometricPrecision",
+                        WebkitFontSmoothing: "antialiased",
+                        MozOsxFontSmoothing: "grayscale",
                       }}
                       className="absolute flex flex-col items-center text-center whitespace-nowrap leading-none pointer-events-none"
                     >
@@ -1949,6 +1954,11 @@ const AvantikaPortal = () => {
                         transformOrigin: "top center",
                         color: templateForm.text_color || "#000000",
                         gap: "12px",
+                        fontSynthesis: "none",
+                        fontVariationSettings: '"wght" 350',
+                        textRendering: "geometricPrecision",
+                        WebkitFontSmoothing: "antialiased",
+                        MozOsxFontSmoothing: "grayscale",
                       }}
                       className="absolute flex flex-col items-center text-center whitespace-nowrap leading-none pointer-events-none"
                     >
