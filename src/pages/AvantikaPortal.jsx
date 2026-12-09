@@ -219,6 +219,7 @@ const AvantikaPortal = () => {
 
   // ── Page 2: History & Live Report ────────────────────────────────────────
   const [historyData, setHistoryData] = useState(null);
+  const [summaryReport, setSummaryReport] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [historyFilters, setHistoryFilters] = useState({
@@ -581,6 +582,17 @@ const AvantikaPortal = () => {
           page_size: f.page_size,
         });
         setHistoryData(data);
+        if (!f.status) {
+          setSummaryReport(
+            data?.report || {
+              sent: data?.total_sent ?? 0,
+              delivered: data?.total_delivered ?? 0,
+              read: data?.total_read ?? 0,
+              failed: data?.total_failed ?? 0,
+              total: (data?.total_sent ?? 0) + (data?.total_failed ?? 0),
+            }
+          );
+        }
       } catch (err) {
         setHistoryError(extractError(err));
       } finally {
@@ -632,7 +644,7 @@ const AvantikaPortal = () => {
     (mediaFile?.type === "application/pdf" ||
       mediaFile?.name?.toLowerCase().endsWith(".pdf"));
 
-  const report = historyData?.report || {
+  const report = summaryReport || historyData?.report || {
     sent: historyData?.total_sent ?? 0,
     delivered: historyData?.total_delivered ?? 0,
     read: historyData?.total_read ?? 0,
@@ -640,9 +652,9 @@ const AvantikaPortal = () => {
     total: (historyData?.total_sent ?? 0) + (historyData?.total_failed ?? 0),
   };
   const deliveryRate =
-    report.sent > 0 ? Math.round((report.delivered / report.sent) * 100) : 0;
+    report.total > 0 ? Math.round((report.delivered / report.total) * 100) : 0;
   const readRate =
-    report.delivered > 0 ? Math.round((report.read / report.delivered) * 100) : 0;
+    report.total > 0 ? Math.round((report.read / report.total) * 100) : 0;
   const pagination = historyData?.pagination;
   const rows = historyData?.history || [];
 
@@ -1694,8 +1706,8 @@ const AvantikaPortal = () => {
                           }))
                         }
                         className={`text-left bg-white rounded-2xl border p-4 shadow-xs flex items-start justify-between transition-all cursor-pointer ${isSelected
-                            ? "border-[#165DFF] ring-2 ring-[#165DFF]/15"
-                            : "border-slate-200/90 hover:border-slate-300"
+                          ? "border-[#165DFF] ring-2 ring-[#165DFF]/15"
+                          : "border-slate-200/90 hover:border-slate-300"
                           }`}
                       >
                         <div>
