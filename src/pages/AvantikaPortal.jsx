@@ -491,12 +491,12 @@ const AvantikaPortal = () => {
     }
   };
 
-  const handleStep1Continue = async () => {
+  const handleMediaContinue = async () => {
     if (mediaType === "image" && (baseImage || !templateSaved)) {
       const ok = await saveTemplateToBackend();
       if (!ok) return;
     }
-    setWizardStep(2);
+    setWizardStep(3);
   };
 
   const uploadCsvToBackend = async () => {
@@ -526,12 +526,12 @@ const AvantikaPortal = () => {
     await uploadCsvToBackend();
   };
 
-  const handleStep2Continue = async () => {
+  const handleCsvContinue = async () => {
     if (csvFile && !csvImported) {
       const ok = await uploadCsvToBackend();
       if (!ok) return;
     }
-    setWizardStep(3);
+    setWizardStep(2);
   };
 
   const handleLaunchCampaign = async () => {
@@ -660,7 +660,7 @@ const AvantikaPortal = () => {
     if (
       activePage !== "campaign" ||
       mediaType !== "image" ||
-      (wizardStep !== 1 && wizardStep !== 3)
+      (wizardStep !== 2 && wizardStep !== 3)
     ) {
       return;
     }
@@ -697,7 +697,7 @@ const AvantikaPortal = () => {
       } finally {
         if (!cancelled) setPilPreviewLoading(false);
       }
-    }, wizardStep === 1 ? 250 : 0);
+    }, wizardStep === 2 ? 250 : 0);
 
     return () => {
       cancelled = true;
@@ -1040,8 +1040,8 @@ const AvantikaPortal = () => {
           {activePage === "campaign" && (
             <div className="hidden sm:flex items-center bg-slate-100/90 p-1 rounded-xl border border-slate-200/70">
               {[
-                { step: 1, label: "1. Media & Design" },
-                { step: 2, label: "2. Audience CSV" },
+                { step: 1, label: "1. Audience CSV" },
+                { step: 2, label: "2. Media & Design" },
                 { step: 3, label: "3. Review & Send" },
               ].map((s) => (
                 <button
@@ -1067,8 +1067,8 @@ const AvantikaPortal = () => {
             ═════════════════════════════════════════════════════════════ */}
             {activePage === "campaign" && (
               <>
-                {/* STEP 1: MEDIA & DESIGN */}
-                {wizardStep === 1 && (
+                {/* STEP 2: MEDIA & DESIGN */}
+                {wizardStep === 2 && (
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
                     <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6 space-y-6">
                       {/* Header + Dropdown */}
@@ -1367,26 +1367,35 @@ const AvantikaPortal = () => {
                       )}
 
                       {/* Footer Action */}
-                      <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
-                        {mediaType === "image" && (
-                          <button
-                            type="button"
-                            onClick={saveTemplateToBackend}
-                            disabled={templateLoading}
-                            className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#172033] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-                          >
-                            {templateLoading ? "Saving..." : "Save Template"}
-                          </button>
-                        )}
+                      <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
                         <button
                           type="button"
-                          onClick={handleStep1Continue}
-                          disabled={templateLoading}
-                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#165DFF] hover:bg-[#1249CC] text-white text-xs font-semibold shadow-xs cursor-pointer"
+                          onClick={() => setWizardStep(1)}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#64748B] hover:text-[#172033] cursor-pointer"
                         >
-                          <span>Continue to Audience</span>
-                          <ArrowRight size={14} />
+                          <ArrowLeft size={14} /> Back
                         </button>
+                        <div className="flex items-center gap-3">
+                          {mediaType === "image" && (
+                            <button
+                              type="button"
+                              onClick={saveTemplateToBackend}
+                              disabled={templateLoading}
+                              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#172033] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                            >
+                              {templateLoading ? "Saving..." : "Save Template"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={handleMediaContinue}
+                            disabled={templateLoading}
+                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#165DFF] hover:bg-[#1249CC] text-white text-xs font-semibold shadow-xs cursor-pointer"
+                          >
+                            <span>Continue to Review</span>
+                            <ArrowRight size={14} />
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -1396,8 +1405,8 @@ const AvantikaPortal = () => {
                   </div>
                 )}
 
-                {/* STEP 2: AUDIENCE CSV */}
-                {wizardStep === 2 && (
+                {/* STEP 1: AUDIENCE CSV */}
+                {wizardStep === 1 && (
                   <div className="max-w-3xl mx-auto bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6 sm:p-7 space-y-6">
                     <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                       <div>
@@ -1416,12 +1425,12 @@ const AvantikaPortal = () => {
                           {mediaType === "image" ? (
                             <>
                               UTF-8 <code>.csv</code> with columns:{" "}
-                              <strong>phone, name, address</strong> (address optional; replaces previous contacts).
+                              <strong>phone, name, address</strong>
                             </>
                           ) : (
                             <>
                               UTF-8 <code>.csv</code> with columns:{" "}
-                              <strong>phone, name</strong> (replaces previous contacts).
+                              <strong>phone, name</strong>
                             </>
                           )}
                         </p>
@@ -1497,33 +1506,24 @@ const AvantikaPortal = () => {
                         </div>
                       )}
 
-                      <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
+                      <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
+                        <button
+                          type="submit"
+                          disabled={csvLoading || !csvFile}
+                          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#172033] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                        >
+                          {csvLoading && <Loader2 size={14} className="animate-spin" />}
+                          <span>Import CSV</span>
+                        </button>
                         <button
                           type="button"
-                          onClick={() => setWizardStep(1)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#64748B] hover:text-[#172033] cursor-pointer"
+                          onClick={handleCsvContinue}
+                          disabled={csvLoading}
+                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#165DFF] hover:bg-[#1249CC] text-white text-xs font-semibold shadow-xs disabled:opacity-50 cursor-pointer"
                         >
-                          <ArrowLeft size={14} /> Back
+                          <span>Continue to Media</span>
+                          <ArrowRight size={14} />
                         </button>
-                        <div className="flex items-center gap-3">
-                          <button
-                            type="submit"
-                            disabled={csvLoading || !csvFile}
-                            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#172033] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-                          >
-                            {csvLoading && <Loader2 size={14} className="animate-spin" />}
-                            <span>Import CSV</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleStep2Continue}
-                            disabled={csvLoading}
-                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#165DFF] hover:bg-[#1249CC] text-white text-xs font-semibold shadow-xs disabled:opacity-50 cursor-pointer"
-                          >
-                            <span>Continue to Review</span>
-                            <ArrowRight size={14} />
-                          </button>
-                        </div>
                       </div>
                     </form>
                   </div>
