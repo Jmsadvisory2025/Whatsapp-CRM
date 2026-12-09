@@ -83,3 +83,19 @@ export const fetchAvantikaHistory = async (params = {}) => {
   });
   return response.data;
 };
+
+/**
+ * 5. Exact PIL Live Preview API
+ * POST /avantika-preview/ -> returns JPEG Blob
+ */
+export const fetchAvantikaPreview = async (formData) => {
+  const response = await axios.post(
+    `${API_BASE_URL}avantika-preview/`,
+    formData,
+    {
+      headers: getAuthHeaders(),
+      responseType: "blob",
+    }
+  );
+  return response.data;
+};

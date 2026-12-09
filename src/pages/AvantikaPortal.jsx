@@ -42,6 +42,7 @@ import {
   uploadAvantikaCsv,
   runAvantikaCampaign,
   fetchAvantikaHistory,
+  fetchAvantikaPreview,
 } from "../services/avantikaApi";
 
 const FONT_OPTIONS = [
@@ -205,6 +206,10 @@ const AvantikaPortal = () => {
   const [csvLoading, setCsvLoading] = useState(false);
   const [csvFeedback, setCsvFeedback] = useState(null);
   const [importedCount, setImportedCount] = useState(null);
+
+  // ── Step 3: Exact PIL Preview State ──────────────────────────────────────
+  const [pilPreviewUrl, setPilPreviewUrl] = useState("");
+  const [pilPreviewLoading, setPilPreviewLoading] = useState(false);
 
   // ── Step 3: Campaign Launch ──────────────────────────────────────────────
   const [campaignLoading, setCampaignLoading] = useState(false);
@@ -651,13 +656,79 @@ const AvantikaPortal = () => {
       ? Boolean(activePreviewContact?.address)
       : showAddressPreview;
 
+  useEffect(() => {
+    if (activePage !== "campaign" || wizardStep !== 3 || mediaType !== "image") {
+      return;
+    }
+    if (!baseImage && !templateSaved) return;
+
+    let cancelled = false;
+
+    const loadPilPreview = async () => {
+      setPilPreviewLoading(true);
+      try {
+        const fd = new FormData();
+        if (baseImage) fd.append("base_image", baseImage);
+        Object.entries(templateForm).forEach(([k, v]) => {
+          if (v !== "" && v !== null && v !== undefined) fd.append(k, String(v));
+        });
+        fd.append("sample_name", activePreviewContact.name || "Name");
+        fd.append(
+          "sample_address",
+          showAddrForActive ? activePreviewContact.address || "" : ""
+        );
+        fd.append("sample_phone", activePreviewContact.phone || "Phone number");
+
+        const blob = await fetchAvantikaPreview(fd);
+        if (cancelled) return;
+        const objectUrl = URL.createObjectURL(blob);
+        setPilPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return objectUrl;
+        });
+      } catch {
+        // Fallback to CSS preview silently if preview endpoint fails
+      } finally {
+        if (!cancelled) setPilPreviewLoading(false);
+      }
+    };
+
+    loadPilPreview();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activePage,
+    wizardStep,
+    mediaType,
+    baseImage,
+    templateSaved,
+    previewContactIdx,
+    csvContacts.length,
+    showAddrForActive,
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Clean Borderless Preview (Only Media, No Card)
   const renderPreviewCard = (interactive = true) => (
     <div className="flex flex-col items-center">
       <div className="w-full flex flex-col items-center">
         {mediaType === "image" && (
           <>
-            {baseImagePreview ? (
+            {!interactive && pilPreviewUrl ? (
+              <div className="flex flex-col items-center relative">
+                {pilPreviewLoading && (
+                  <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10">
+                    <Loader2 size={22} className="animate-spin text-[#165DFF]" />
+                  </div>
+                )}
+                <img
+                  src={pilPreviewUrl}
+                  alt="Exact WhatsApp PIL preview"
+                  className="block max-h-[600px] w-auto max-w-full object-contain"
+                />
+              </div>
+            ) : baseImagePreview ? (
               <div className="flex flex-col items-center">
                 <div
                   onPointerDown={interactive ? (e) => handleImagePointerDown(e, imgRef) : undefined}
