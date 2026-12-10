@@ -746,8 +746,11 @@ const AvantikaPortal = () => {
                     }`}
                 >
                   {pilPreviewLoading && !isPlacing && (
-                    <div className="absolute top-2 right-2 bg-white/90 rounded-full p-1.5 shadow-xs z-10 pointer-events-none">
-                      <Loader2 size={14} className="animate-spin text-[#165DFF]" />
+                    <div className="absolute inset-0 bg-slate-900/20 backdrop-blur-[1px] flex items-center justify-center z-10 pointer-events-none">
+                      <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/95 shadow-md border border-slate-200 text-xs font-semibold text-[#172033]">
+                        <Loader2 size={15} className="animate-spin text-[#165DFF]" />
+                        <span>Updating preview...</span>
+                      </div>
                     </div>
                   )}
                   <img
@@ -770,7 +773,8 @@ const AvantikaPortal = () => {
                         transform: `translateX(-50%) scale(${previewScale})`,
                         transformOrigin: "top center",
                         color: templateForm.text_color || "#000000",
-                        gap: "12px",
+                        opacity: isPlacing ? 0.72 : 1,
+                        gap: "6px",
                         fontSynthesis: "none",
                         fontVariationSettings: '"wght" 350',
                         textRendering: "geometricPrecision",
@@ -784,7 +788,7 @@ const AvantikaPortal = () => {
                           fontSize: `${Number(templateForm.font_size) || 60}px`,
                           fontFamily: getFontFamily(templateForm.name_font),
                           fontWeight: "normal",
-                          lineHeight: 1,
+                          lineHeight: 0.88,
                         }}
                       >
                         {activePreviewContact.name}
@@ -795,7 +799,7 @@ const AvantikaPortal = () => {
                             fontSize: `${Number(templateForm.address_font_size) || 45}px`,
                             fontFamily: getFontFamily(templateForm.address_font),
                             fontWeight: "normal",
-                            lineHeight: 1,
+                            lineHeight: 0.88,
                           }}
                         >
                           {activePreviewContact.address}
@@ -806,7 +810,7 @@ const AvantikaPortal = () => {
                           fontSize: `${Number(templateForm.phone_font_size) || 45}px`,
                           fontFamily: getFontFamily(templateForm.phone_font),
                           fontWeight: "normal",
-                          lineHeight: 1,
+                          lineHeight: 0.88,
                         }}
                       >
                         {activePreviewContact.phone}
@@ -2034,7 +2038,8 @@ const AvantikaPortal = () => {
                         transform: `translateX(-50%) scale(${modalScaleX})`,
                         transformOrigin: "top center",
                         color: templateForm.text_color || "#000000",
-                        gap: "12px",
+                        opacity: isPlacing ? 0.72 : 1,
+                        gap: "6px",
                         fontSynthesis: "none",
                         fontVariationSettings: '"wght" 350',
                         textRendering: "geometricPrecision",
@@ -2048,7 +2053,7 @@ const AvantikaPortal = () => {
                           fontSize: `${Number(templateForm.font_size) || 60}px`,
                           fontFamily: getFontFamily(templateForm.name_font),
                           fontWeight: "normal",
-                          lineHeight: 1,
+                          lineHeight: 0.88,
                         }}
                       >
                         {sampleContact.name}
@@ -2059,7 +2064,7 @@ const AvantikaPortal = () => {
                             fontSize: `${Number(templateForm.address_font_size) || 45}px`,
                             fontFamily: getFontFamily(templateForm.address_font),
                             fontWeight: "normal",
-                            lineHeight: 1,
+                            lineHeight: 0.88,
                           }}
                         >
                           {sampleContact.address}
@@ -2070,7 +2075,7 @@ const AvantikaPortal = () => {
                           fontSize: `${Number(templateForm.phone_font_size) || 45}px`,
                           fontFamily: getFontFamily(templateForm.phone_font),
                           fontWeight: "normal",
-                          lineHeight: 1,
+                          lineHeight: 0.88,
                         }}
                       >
                         {sampleContact.phone}
