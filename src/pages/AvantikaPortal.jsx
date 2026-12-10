@@ -755,12 +755,20 @@ const AvantikaPortal = () => {
                   )}
                   <img
                     ref={interactive ? imgRef : undefined}
-                    src={!isPlacing && pilPreviewUrl ? pilPreviewUrl : baseImagePreview}
+                    src={baseImagePreview || pilPreviewUrl}
                     alt="Template preview"
                     onLoad={interactive ? syncImgMetrics : undefined}
                     draggable={false}
                     className="block max-h-[600px] w-auto max-w-full object-contain pointer-events-none"
                   />
+                  {pilPreviewUrl && !isPlacing && (
+                    <img
+                      src={pilPreviewUrl}
+                      alt="Exact WhatsApp PIL preview"
+                      draggable={false}
+                      className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+                    />
+                  )}
                   {(isPlacing || !pilPreviewUrl) && imgMetrics.naturalWidth > 0 && (
                     <div
                       style={{
@@ -773,13 +781,13 @@ const AvantikaPortal = () => {
                         transform: `translateX(-50%) scale(${previewScale})`,
                         transformOrigin: "top center",
                         color: templateForm.text_color || "#000000",
-                        opacity: isPlacing ? 0.72 : 1,
                         gap: "6px",
                         fontSynthesis: "none",
-                        fontVariationSettings: '"wght" 350',
+                        fontVariationSettings: '"wght" 300',
                         textRendering: "geometricPrecision",
                         WebkitFontSmoothing: "antialiased",
                         MozOsxFontSmoothing: "grayscale",
+                        filter: "brightness(0.95)",
                       }}
                       className="absolute flex flex-col items-center text-center whitespace-nowrap leading-none pointer-events-none"
                     >
@@ -787,7 +795,7 @@ const AvantikaPortal = () => {
                         style={{
                           fontSize: `${Number(templateForm.font_size) || 60}px`,
                           fontFamily: getFontFamily(templateForm.name_font),
-                          fontWeight: "normal",
+                          fontWeight: 300,
                           lineHeight: 0.88,
                         }}
                       >
@@ -798,7 +806,7 @@ const AvantikaPortal = () => {
                           style={{
                             fontSize: `${Number(templateForm.address_font_size) || 45}px`,
                             fontFamily: getFontFamily(templateForm.address_font),
-                            fontWeight: "normal",
+                            fontWeight: 300,
                             lineHeight: 0.88,
                           }}
                         >
@@ -809,7 +817,7 @@ const AvantikaPortal = () => {
                         style={{
                           fontSize: `${Number(templateForm.phone_font_size) || 45}px`,
                           fontFamily: getFontFamily(templateForm.phone_font),
-                          fontWeight: "normal",
+                          fontWeight: 300,
                           lineHeight: 0.88,
                         }}
                       >
@@ -1167,7 +1175,7 @@ const AvantikaPortal = () => {
 
                           {designTab === "layout" ? (
                             <div className="space-y-4">
-                              <div className="grid grid-cols-3 gap-3">
+                              <div className="grid grid-cols-2 gap-3">
                                 <div>
                                   <label className="block text-[11px] font-medium text-[#64748B] mb-1">
                                     Center X (px)
@@ -1193,25 +1201,6 @@ const AvantikaPortal = () => {
                                     }
                                     className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200"
                                   />
-                                </div>
-                                <div>
-                                  <label className="block text-[11px] font-medium text-[#64748B] mb-1">
-                                    Alignment
-                                  </label>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      imgMetrics.naturalWidth &&
-                                      updateTemplate({
-                                        name_x: Math.round(imgMetrics.naturalWidth / 2),
-                                      })
-                                    }
-                                    disabled={!imgMetrics.naturalWidth}
-                                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
-                                  >
-                                    <AlignCenterHorizontal size={14} className="text-[#165DFF]" />
-                                    Center X
-                                  </button>
                                 </div>
                               </div>
 
@@ -1250,27 +1239,6 @@ const AvantikaPortal = () => {
                                     />
                                   ))}
                                 </div>
-                              </div>
-                              <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                                <div>
-                                  <p className="text-xs font-semibold text-[#172033]">
-                                    Show Address in Preview
-                                  </p>
-                                  <p className="text-[11px] text-[#64748B]">
-                                    Turn off if your CSV only has Phone &amp; Name
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => setShowAddressPreview((v) => !v)}
-                                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${showAddressPreview ? "bg-[#165DFF]" : "bg-slate-300"
-                                    }`}
-                                >
-                                  <span
-                                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${showAddressPreview ? "translate-x-6" : "translate-x-1"
-                                      }`}
-                                  />
-                                </button>
                               </div>
                             </div>
                           ) : (
@@ -2038,13 +2006,13 @@ const AvantikaPortal = () => {
                         transform: `translateX(-50%) scale(${modalScaleX})`,
                         transformOrigin: "top center",
                         color: templateForm.text_color || "#000000",
-                        opacity: isPlacing ? 0.72 : 1,
                         gap: "6px",
                         fontSynthesis: "none",
-                        fontVariationSettings: '"wght" 350',
+                        fontVariationSettings: '"wght" 300',
                         textRendering: "geometricPrecision",
                         WebkitFontSmoothing: "antialiased",
                         MozOsxFontSmoothing: "grayscale",
+                        filter: "brightness(0.95)",
                       }}
                       className="absolute flex flex-col items-center text-center whitespace-nowrap leading-none pointer-events-none"
                     >
@@ -2052,7 +2020,7 @@ const AvantikaPortal = () => {
                         style={{
                           fontSize: `${Number(templateForm.font_size) || 60}px`,
                           fontFamily: getFontFamily(templateForm.name_font),
-                          fontWeight: "normal",
+                          fontWeight: 300,
                           lineHeight: 0.88,
                         }}
                       >
@@ -2063,7 +2031,7 @@ const AvantikaPortal = () => {
                           style={{
                             fontSize: `${Number(templateForm.address_font_size) || 45}px`,
                             fontFamily: getFontFamily(templateForm.address_font),
-                            fontWeight: "normal",
+                            fontWeight: 300,
                             lineHeight: 0.88,
                           }}
                         >
@@ -2074,7 +2042,7 @@ const AvantikaPortal = () => {
                         style={{
                           fontSize: `${Number(templateForm.phone_font_size) || 45}px`,
                           fontFamily: getFontFamily(templateForm.phone_font),
-                          fontWeight: "normal",
+                          fontWeight: 300,
                           lineHeight: 0.88,
                         }}
                       >
