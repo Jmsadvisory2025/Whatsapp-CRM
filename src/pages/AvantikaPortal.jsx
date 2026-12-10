@@ -338,6 +338,11 @@ const AvantikaPortal = () => {
   const handleImagePointerDown = (e, targetRef) => {
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (targetRef === modalImgRef) {
+      syncModalImgMetrics();
+    } else {
+      syncImgMetrics();
+    }
     setIsPlacing(true);
     handleImageTap(e, targetRef);
   };
@@ -761,7 +766,7 @@ const AvantikaPortal = () => {
                     draggable={false}
                     className="block max-h-[600px] w-auto max-w-full object-contain pointer-events-none"
                   />
-                  {pilPreviewUrl && !isPlacing && (
+                  {pilPreviewUrl && !isPlacing && !pilPreviewLoading && (
                     <img
                       src={pilPreviewUrl}
                       alt="Exact WhatsApp PIL preview"
@@ -769,7 +774,7 @@ const AvantikaPortal = () => {
                       className="absolute inset-0 w-full h-full object-contain pointer-events-none"
                     />
                   )}
-                  {(isPlacing || !pilPreviewUrl) && imgMetrics.naturalWidth > 0 && (
+                  {(isPlacing || pilPreviewLoading || !pilPreviewUrl) && imgMetrics.naturalWidth > 0 && (
                     <div
                       style={{
                         left: interactive
@@ -783,11 +788,9 @@ const AvantikaPortal = () => {
                         color: templateForm.text_color || "#000000",
                         gap: "6px",
                         fontSynthesis: "none",
-                        fontVariationSettings: '"wght" 300',
                         textRendering: "geometricPrecision",
                         WebkitFontSmoothing: "antialiased",
                         MozOsxFontSmoothing: "grayscale",
-                        filter: "brightness(0.95)",
                       }}
                       className="absolute flex flex-col items-center text-center whitespace-nowrap leading-none pointer-events-none"
                     >
@@ -795,8 +798,8 @@ const AvantikaPortal = () => {
                         style={{
                           fontSize: `${Number(templateForm.font_size) || 60}px`,
                           fontFamily: getFontFamily(templateForm.name_font),
-                          fontWeight: 300,
-                          lineHeight: 0.88,
+                          fontWeight: 400,
+                          lineHeight: 1,
                         }}
                       >
                         {activePreviewContact.name}
@@ -806,8 +809,8 @@ const AvantikaPortal = () => {
                           style={{
                             fontSize: `${Number(templateForm.address_font_size) || 45}px`,
                             fontFamily: getFontFamily(templateForm.address_font),
-                            fontWeight: 300,
-                            lineHeight: 0.88,
+                            fontWeight: 400,
+                            lineHeight: 1,
                           }}
                         >
                           {activePreviewContact.address}
@@ -817,8 +820,8 @@ const AvantikaPortal = () => {
                         style={{
                           fontSize: `${Number(templateForm.phone_font_size) || 45}px`,
                           fontFamily: getFontFamily(templateForm.phone_font),
-                          fontWeight: 300,
-                          lineHeight: 0.88,
+                          fontWeight: 400,
+                          lineHeight: 1,
                         }}
                       >
                         {activePreviewContact.phone}
@@ -2008,11 +2011,9 @@ const AvantikaPortal = () => {
                         color: templateForm.text_color || "#000000",
                         gap: "6px",
                         fontSynthesis: "none",
-                        fontVariationSettings: '"wght" 300',
                         textRendering: "geometricPrecision",
                         WebkitFontSmoothing: "antialiased",
                         MozOsxFontSmoothing: "grayscale",
-                        filter: "brightness(0.95)",
                       }}
                       className="absolute flex flex-col items-center text-center whitespace-nowrap leading-none pointer-events-none"
                     >
@@ -2020,8 +2021,8 @@ const AvantikaPortal = () => {
                         style={{
                           fontSize: `${Number(templateForm.font_size) || 60}px`,
                           fontFamily: getFontFamily(templateForm.name_font),
-                          fontWeight: 300,
-                          lineHeight: 0.88,
+                          fontWeight: 400,
+                          lineHeight: 1,
                         }}
                       >
                         {sampleContact.name}
@@ -2031,8 +2032,8 @@ const AvantikaPortal = () => {
                           style={{
                             fontSize: `${Number(templateForm.address_font_size) || 45}px`,
                             fontFamily: getFontFamily(templateForm.address_font),
-                            fontWeight: 300,
-                            lineHeight: 0.88,
+                            fontWeight: 400,
+                            lineHeight: 1,
                           }}
                         >
                           {sampleContact.address}
@@ -2042,8 +2043,8 @@ const AvantikaPortal = () => {
                         style={{
                           fontSize: `${Number(templateForm.phone_font_size) || 45}px`,
                           fontFamily: getFontFamily(templateForm.phone_font),
-                          fontWeight: 300,
-                          lineHeight: 0.88,
+                          fontWeight: 400,
+                          lineHeight: 1,
                         }}
                       >
                         {sampleContact.phone}
