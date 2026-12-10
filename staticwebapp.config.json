@@ -1,7 +1,10 @@
 {
   "navigationFallback": {
     "rewrite": "/index.html",
-    "exclude": ["/images/*.{png,jpg,gif}", "/css/*", "/js/*"]
+    "exclude": ["/images/*.{png,jpg,gif}", "/css/*", "/js/*", "/fonts/*", "/assets/*"]
+  },
+  "mimeTypes": {
+    ".ttf": "font/ttf"
   },
   "globalHeaders": {
     "cache-control": "no-cache"

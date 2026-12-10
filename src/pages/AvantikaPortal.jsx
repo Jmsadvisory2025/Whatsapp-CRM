@@ -298,6 +298,14 @@ const AvantikaPortal = () => {
     };
   }, [syncImgMetrics, syncModalImgMetrics]);
 
+  // Preload all custom TTF fonts on mount so drag overlay never flashes default fallback fonts
+  useEffect(() => {
+    if (typeof document === "undefined" || !document.fonts?.load) return;
+    FONT_OPTIONS.forEach((f) => {
+      document.fonts.load(`400 24px "${f.family}"`).catch(() => {});
+    });
+  }, []);
+
   const previewScaleX =
     imgMetrics.naturalWidth > 0 && imgMetrics.displayWidth > 0
       ? imgMetrics.displayWidth / imgMetrics.naturalWidth
