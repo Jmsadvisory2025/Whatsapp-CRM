@@ -233,6 +233,9 @@ const AvantikaPortal = () => {
   // ── Step 3: Exact PIL Preview State ──────────────────────────────────────
   const [pilPreviewUrl, setPilPreviewUrl] = useState("");
   const [pilPreviewLoading, setPilPreviewLoading] = useState(false);
+  const [pilTextLayer, setPilTextLayer] = useState(null); // { url, originX, originY }
+  const [pilTextLayerLoading, setPilTextLayerLoading] = useState(false);
+  const [isDraggingText, setIsDraggingText] = useState(false);
 
   // ── Step 3: Campaign Launch ──────────────────────────────────────────────
   const [campaignLoading, setCampaignLoading] = useState(false);
@@ -331,6 +334,14 @@ const AvantikaPortal = () => {
 
   // Persist draft state in sessionStorage so accidental page refresh doesn't clear work
   useEffect(() => {
+    if (campaignResult) {
+      try {
+        sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      return;
+    }
     try {
       sessionStorage.setItem(
         DRAFT_STORAGE_KEY,
@@ -356,6 +367,7 @@ const AvantikaPortal = () => {
       // Ignore storage quota errors
     }
   }, [
+    campaignResult,
     activePage,
     wizardStep,
     designTab,
@@ -613,6 +625,12 @@ const AvantikaPortal = () => {
       }
       const res = await runAvantikaCampaign(fd);
       setCampaignResult(res);
+      // Clear saved draft so page refresh starts fresh, while keeping preview visible on screen
+      try {
+        sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
     } catch (err) {
       setCampaignError(extractError(err));
     } finally {
@@ -723,6 +741,94 @@ const AvantikaPortal = () => {
       ? Boolean(activePreviewContact?.address)
       : showAddressPreview;
 
+  // Fetch transparent PIL text-only PNG layer (re-fetches ONLY when font/size/color/contact changes, NOT on X/Y drag)
+  useEffect(() => {
+    if (
+      activePage !== "campaign" ||
+      mediaType !== "image" ||
+      (wizardStep !== 2 && wizardStep !== 3) ||
+      !baseImagePreview
+    ) {
+      return;
+    }
+    if (!baseImage && !templateSaved) return;
+
+    let cancelled = false;
+    // Always render the transparent text layer near the center of the canvas so text is NEVER clipped at the edges (e.g. when default name_x=100)
+    const originX =
+      imgMetrics.naturalWidth > 0
+        ? Math.round(imgMetrics.naturalWidth / 2)
+        : Math.max(500, Number(templateForm.name_x) || 500);
+    const originY =
+      imgMetrics.naturalHeight > 0
+        ? Math.round(imgMetrics.naturalHeight / 2)
+        : Math.max(500, Number(templateForm.name_y) || 500);
+
+    const timer = setTimeout(async () => {
+      setPilTextLayerLoading(true);
+      try {
+        const fd = new FormData();
+        if (baseImage) fd.append("base_image", baseImage);
+        Object.entries(templateForm).forEach(([k, v]) => {
+          if (k === "name_x" || k === "name_y") return;
+          if (v !== "" && v !== null && v !== undefined) fd.append(k, String(v));
+        });
+        fd.append("name_x", String(originX));
+        fd.append("name_y", String(originY));
+        fd.append("text_only", "true");
+        fd.append("sample_name", activePreviewContact.name || "Name");
+        fd.append(
+          "sample_address",
+          showAddrForActive ? activePreviewContact.address || "" : ""
+        );
+        const cleanSamplePhone = (activePreviewContact.phone || "Phone number")
+          .replace(/[\s\-()]/g, "");
+        fd.append("sample_phone", cleanSamplePhone);
+
+        const blob = await fetchAvantikaPreview(fd);
+        if (cancelled) return;
+        if (blob && blob.type === "image/png") {
+          const objectUrl = URL.createObjectURL(blob);
+          setPilTextLayer((prev) => {
+            if (prev?.url) URL.revokeObjectURL(prev.url);
+            return { url: objectUrl, originX, originY };
+          });
+        } else {
+          setPilTextLayer((prev) => {
+            if (prev?.url) URL.revokeObjectURL(prev.url);
+            return null;
+          });
+        }
+      } catch {
+        // Fallback to full PIL preview silently
+      } finally {
+        if (!cancelled) setPilTextLayerLoading(false);
+      }
+    }, 100);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    activePage,
+    wizardStep,
+    mediaType,
+    baseImage,
+    baseImagePreview,
+    templateSaved,
+    templateForm.font_size,
+    templateForm.address_font_size,
+    templateForm.phone_font_size,
+    templateForm.text_color,
+    templateForm.name_font,
+    templateForm.address_font,
+    templateForm.phone_font,
+    previewContactIdx,
+    csvContacts.length,
+    showAddrForActive,
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (
       activePage !== "campaign" ||
@@ -732,6 +838,12 @@ const AvantikaPortal = () => {
       return;
     }
     if (!baseImage && !templateSaved) return;
+    if (isDraggingText) return;
+    // If transparent PIL text layer is active or loading, skip full JPEG fetch and clear any stuck loading state
+    if ((wizardStep === 2 || wizardStep === 3) && baseImagePreview && (pilTextLayer || pilTextLayerLoading)) {
+      setPilPreviewLoading(false);
+      return;
+    }
 
     let cancelled = false;
     const timer = setTimeout(async () => {
@@ -776,10 +888,40 @@ const AvantikaPortal = () => {
     baseImage,
     templateSaved,
     templateForm,
+    isDraggingText,
+    pilTextLayer,
+    baseImagePreview,
     previewContactIdx,
     csvContacts.length,
     showAddrForActive,
   ]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleTextLayerPointerDown = (e, targetRef) => {
+    if (!pilTextLayer || !baseImagePreview) {
+      handleImageTap(e, targetRef);
+      return;
+    }
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (targetRef === modalImgRef) {
+      syncModalImgMetrics();
+    } else {
+      syncImgMetrics();
+    }
+    setIsDraggingText(true);
+    handleImageTap(e, targetRef);
+  };
+
+  const handleTextLayerPointerMove = (e, targetRef) => {
+    if (!isDraggingText) return;
+    handleImageTap(e, targetRef);
+  };
+
+  const handleTextLayerPointerUp = (e) => {
+    if (!isDraggingText) return;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    setIsDraggingText(false);
+  };
 
   // Clean Borderless Preview (Only Media, No Card)
   const renderPreviewCard = (interactive = true) => (
@@ -790,11 +932,15 @@ const AvantikaPortal = () => {
             {baseImagePreview || pilPreviewUrl ? (
               <div className="flex flex-col items-center">
                 <div
-                  onClick={interactive ? (e) => handleImageTap(e, imgRef) : undefined}
+                  onPointerDown={interactive ? (e) => handleTextLayerPointerDown(e, imgRef) : undefined}
+                  onPointerMove={interactive ? (e) => handleTextLayerPointerMove(e, imgRef) : undefined}
+                  onPointerUp={interactive ? handleTextLayerPointerUp : undefined}
+                  onPointerCancel={interactive ? handleTextLayerPointerUp : undefined}
+                  style={{ touchAction: interactive && pilTextLayer ? "none" : "auto" }}
                   className={`relative inline-block overflow-hidden select-none ${interactive ? "cursor-crosshair" : ""
                     }`}
                 >
-                  {pilPreviewLoading && (
+                  {(pilPreviewLoading || pilTextLayerLoading) && !isDraggingText && (
                     <div className="absolute inset-0 bg-slate-900/10 flex items-center justify-center z-10 pointer-events-none">
                       <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/95 shadow-md border border-slate-200 text-xs font-semibold text-[#172033]">
                         <Loader2 size={15} className="animate-spin text-[#165DFF]" />
@@ -810,15 +956,26 @@ const AvantikaPortal = () => {
                     draggable={false}
                     className="block max-h-[600px] w-auto max-w-full object-contain pointer-events-none"
                   />
-                  {pilPreviewUrl && (
+                  {pilTextLayer && baseImagePreview ? (
+                    <img
+                      src={pilTextLayer.url}
+                      alt="Exact PIL text layer"
+                      draggable={false}
+                      style={{
+                        transform: `translate(${((Number(templateForm.name_x) || 0) - pilTextLayer.originX) * previewScaleX}px, ${((Number(templateForm.name_y) || 0) - pilTextLayer.originY) * previewScaleY}px)`,
+                        willChange: "transform",
+                      }}
+                      className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+                    />
+                  ) : pilPreviewUrl ? (
                     <img
                       src={pilPreviewUrl}
                       alt="Exact WhatsApp PIL preview"
                       draggable={false}
                       className="absolute inset-0 w-full h-full object-contain pointer-events-none"
                     />
-                  )}
-                  {!pilPreviewUrl && imgMetrics.naturalWidth > 0 && (
+                  ) : null}
+                  {!pilTextLayer && !pilPreviewUrl && imgMetrics.naturalWidth > 0 && (
                     <div
                       style={{
                         left: interactive
