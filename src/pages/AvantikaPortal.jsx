@@ -341,31 +341,6 @@ const AvantikaPortal = () => {
     }));
   };
 
-  const [isPlacing, setIsPlacing] = useState(false);
-
-  const handleImagePointerDown = (e, targetRef) => {
-    e.preventDefault();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    if (targetRef === modalImgRef) {
-      syncModalImgMetrics();
-    } else {
-      syncImgMetrics();
-    }
-    setIsPlacing(true);
-    handleImageTap(e, targetRef);
-  };
-
-  const handleImagePointerMove = (e, targetRef) => {
-    if (!isPlacing) return;
-    handleImageTap(e, targetRef);
-  };
-
-  const handleImagePointerUp = (e) => {
-    if (!isPlacing) return;
-    e.currentTarget.releasePointerCapture?.(e.pointerId);
-    setIsPlacing(false);
-  };
-
   const updateTemplate = (patch) => {
     setTemplateSaved(false);
     setTemplateForm((p) => ({ ...p, ...patch }));
@@ -690,7 +665,6 @@ const AvantikaPortal = () => {
       return;
     }
     if (!baseImage && !templateSaved) return;
-    if (isPlacing) return;
 
     let cancelled = false;
     const timer = setTimeout(async () => {
@@ -722,7 +696,7 @@ const AvantikaPortal = () => {
       } finally {
         if (!cancelled) setPilPreviewLoading(false);
       }
-    }, wizardStep === 2 ? 250 : 0);
+    }, wizardStep === 2 ? 100 : 0);
 
     return () => {
       cancelled = true;
@@ -735,7 +709,6 @@ const AvantikaPortal = () => {
     baseImage,
     templateSaved,
     templateForm,
-    isPlacing,
     previewContactIdx,
     csvContacts.length,
     showAddrForActive,
@@ -750,16 +723,12 @@ const AvantikaPortal = () => {
             {baseImagePreview || pilPreviewUrl ? (
               <div className="flex flex-col items-center">
                 <div
-                  onPointerDown={interactive ? (e) => handleImagePointerDown(e, imgRef) : undefined}
-                  onPointerMove={interactive ? (e) => handleImagePointerMove(e, imgRef) : undefined}
-                  onPointerUp={interactive ? handleImagePointerUp : undefined}
-                  onPointerCancel={interactive ? handleImagePointerUp : undefined}
-                  style={{ touchAction: interactive ? "none" : "auto" }}
+                  onClick={interactive ? (e) => handleImageTap(e, imgRef) : undefined}
                   className={`relative inline-block overflow-hidden select-none ${interactive ? "cursor-crosshair" : ""
                     }`}
                 >
-                  {pilPreviewLoading && !isPlacing && (
-                    <div className="absolute inset-0 bg-slate-900/20 backdrop-blur-[1px] flex items-center justify-center z-10 pointer-events-none">
+                  {pilPreviewLoading && (
+                    <div className="absolute inset-0 bg-slate-900/10 flex items-center justify-center z-10 pointer-events-none">
                       <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/95 shadow-md border border-slate-200 text-xs font-semibold text-[#172033]">
                         <Loader2 size={15} className="animate-spin text-[#165DFF]" />
                         <span>Updating preview...</span>
@@ -774,7 +743,7 @@ const AvantikaPortal = () => {
                     draggable={false}
                     className="block max-h-[600px] w-auto max-w-full object-contain pointer-events-none"
                   />
-                  {pilPreviewUrl && !isPlacing && !pilPreviewLoading && (
+                  {pilPreviewUrl && (
                     <img
                       src={pilPreviewUrl}
                       alt="Exact WhatsApp PIL preview"
@@ -782,7 +751,7 @@ const AvantikaPortal = () => {
                       className="absolute inset-0 w-full h-full object-contain pointer-events-none"
                     />
                   )}
-                  {(isPlacing || pilPreviewLoading || !pilPreviewUrl) && imgMetrics.naturalWidth > 0 && (
+                  {!pilPreviewUrl && imgMetrics.naturalWidth > 0 && (
                     <div
                       style={{
                         left: interactive
@@ -1994,11 +1963,7 @@ const AvantikaPortal = () => {
             <div className="p-5 overflow-auto bg-[#EFEAE2] flex items-center justify-center">
               {mediaType === "image" && baseImagePreview && (
                 <div
-                  onPointerDown={(e) => handleImagePointerDown(e, modalImgRef)}
-                  onPointerMove={(e) => handleImagePointerMove(e, modalImgRef)}
-                  onPointerUp={handleImagePointerUp}
-                  onPointerCancel={handleImagePointerUp}
-                  style={{ touchAction: "none" }}
+                  onClick={(e) => handleImageTap(e, modalImgRef)}
                   className="relative inline-block overflow-hidden select-none cursor-crosshair"
                 >
                   <img
