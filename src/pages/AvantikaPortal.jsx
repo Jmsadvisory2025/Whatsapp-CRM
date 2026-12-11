@@ -1536,21 +1536,6 @@ const AvantikaPortal = () => {
                               className="hidden"
                             />
                           </label>
-
-                          {mediaType === "document" && (
-                            <div>
-                              <label className="block text-[11px] font-medium text-[#64748B] mb-1">
-                                Document Filename (Optional)
-                              </label>
-                              <input
-                                type="text"
-                                value={documentFilename}
-                                onChange={(e) => setDocumentFilename(e.target.value)}
-                                placeholder="brochure.pdf"
-                                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
-                              />
-                            </div>
-                          )}
                         </div>
                       )}
 
@@ -1577,8 +1562,12 @@ const AvantikaPortal = () => {
                           <button
                             type="button"
                             onClick={handleMediaContinue}
-                            disabled={templateLoading}
-                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#165DFF] hover:bg-[#1249CC] text-white text-xs font-semibold shadow-xs cursor-pointer"
+                            disabled={
+                              templateLoading ||
+                              Boolean(mediaFileError) ||
+                              (mediaType === "image" && templateFeedback?.type === "error")
+                            }
+                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#165DFF] hover:bg-[#1249CC] text-white text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <span>Continue to Review</span>
                             <ArrowRight size={14} />
