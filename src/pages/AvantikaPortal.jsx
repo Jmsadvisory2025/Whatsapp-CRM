@@ -45,6 +45,17 @@ import {
   fetchAvantikaPreview,
 } from "../services/avantikaApi";
 
+const DRAFT_STORAGE_KEY = "avantika_portal_draft_v1";
+
+const loadDraft = () => {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
 const FONT_OPTIONS = [
   { value: "framdcn.ttf", label: "Franklin Gothic Medium Cond", family: "TTF_framdcn", fallback: "sans-serif", local: "Franklin Gothic Medium Cond" },
   { value: "calibri.ttf", label: "Calibri", family: "TTF_calibri", fallback: "sans-serif", local: "Calibri" },
@@ -139,9 +150,11 @@ const AvantikaPortal = () => {
       .slice(0, 2)
     : ownerEmail.slice(0, 2).toUpperCase() || "JW";
 
-  const [activePage, setActivePage] = useState("campaign"); // "campaign" | "history"
-  const [wizardStep, setWizardStep] = useState(1); // 1: Media, 2: Audience CSV, 3: Review & Launch
-  const [designTab, setDesignTab] = useState("layout"); // "layout" | "typography"
+  const [initialDraft] = useState(() => loadDraft());
+
+  const [activePage, setActivePage] = useState(initialDraft?.activePage || "campaign"); // "campaign" | "history"
+  const [wizardStep, setWizardStep] = useState(initialDraft?.wizardStep || 1); // 1: Media, 2: Audience CSV, 3: Review & Launch
+  const [designTab, setDesignTab] = useState(initialDraft?.designTab || "layout"); // "layout" | "typography"
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showExpandedPreview, setShowExpandedPreview] = useState(false);
@@ -154,18 +167,24 @@ const AvantikaPortal = () => {
   });
 
   // ── Media Type & Language ────────────────────────────────────────────────
-  const [mediaType, setMediaType] = useState("image");
-  const [languageCode, setLanguageCode] = useState("en");
+  const [mediaType, setMediaType] = useState(initialDraft?.mediaType || "image");
+  const [languageCode, setLanguageCode] = useState(initialDraft?.languageCode || "en");
 
   // ── Sample Contact & All Parsed CSV Contacts for Live Preview ────────────
-  const [showAddressPreview, setShowAddressPreview] = useState(true);
-  const [csvContacts, setCsvContacts] = useState([]);
-  const [previewContactIdx, setPreviewContactIdx] = useState(0);
-  const [sampleContact, setSampleContact] = useState({
-    name: "Name",
-    address: "Address",
-    phone: "Phone number",
-  });
+  const [showAddressPreview, setShowAddressPreview] = useState(
+    initialDraft?.showAddressPreview ?? true
+  );
+  const [csvContacts, setCsvContacts] = useState(initialDraft?.csvContacts || []);
+  const [previewContactIdx, setPreviewContactIdx] = useState(
+    initialDraft?.previewContactIdx || 0
+  );
+  const [sampleContact, setSampleContact] = useState(
+    initialDraft?.sampleContact || {
+      name: "Name",
+      address: "Address",
+      phone: "Phone number",
+    }
+  );
 
   // ── Step 1: Image Template Config ────────────────────────────────────────
   const [baseImage, setBaseImage] = useState(null);
@@ -178,18 +197,20 @@ const AvantikaPortal = () => {
     displayHeight: 0,
   });
   const [dragState, setDragState] = useState(null);
-  const [templateForm, setTemplateForm] = useState({
-    name_x: 100,
-    name_y: 100,
-    font_size: 60,
-    address_font_size: 45,
-    phone_font_size: 45,
-    text_color: "#000000",
-    name_font: "framdcn.ttf",
-    address_font: "framdcn.ttf",
-    phone_font: "framdcn.ttf",
-  });
-  const [templateSaved, setTemplateSaved] = useState(false);
+  const [templateForm, setTemplateForm] = useState(
+    initialDraft?.templateForm || {
+      name_x: 100,
+      name_y: 100,
+      font_size: 60,
+      address_font_size: 45,
+      phone_font_size: 45,
+      text_color: "#000000",
+      name_font: "framdcn.ttf",
+      address_font: "framdcn.ttf",
+      phone_font: "framdcn.ttf",
+    }
+  );
+  const [templateSaved, setTemplateSaved] = useState(initialDraft?.templateSaved || false);
   const [templateLoading, setTemplateLoading] = useState(false);
   const [templateFeedback, setTemplateFeedback] = useState(null);
 
@@ -197,15 +218,17 @@ const AvantikaPortal = () => {
   const [mediaFile, setMediaFile] = useState(null);
   const [mediaPreviewUrl, setMediaPreviewUrl] = useState("");
   const [mediaFileError, setMediaFileError] = useState("");
-  const [documentFilename, setDocumentFilename] = useState("");
+  const [documentFilename, setDocumentFilename] = useState(
+    initialDraft?.documentFilename || ""
+  );
 
   // ── Step 2: Contacts CSV ─────────────────────────────────────────────────
   const [csvFile, setCsvFile] = useState(null);
-  const [csvImported, setCsvImported] = useState(false);
-  const [csvPreviewRows, setCsvPreviewRows] = useState([]);
+  const [csvImported, setCsvImported] = useState(initialDraft?.csvImported || false);
+  const [csvPreviewRows, setCsvPreviewRows] = useState(initialDraft?.csvPreviewRows || []);
   const [csvLoading, setCsvLoading] = useState(false);
   const [csvFeedback, setCsvFeedback] = useState(null);
-  const [importedCount, setImportedCount] = useState(null);
+  const [importedCount, setImportedCount] = useState(initialDraft?.importedCount ?? null);
 
   // ── Step 3: Exact PIL Preview State ──────────────────────────────────────
   const [pilPreviewUrl, setPilPreviewUrl] = useState("");
@@ -305,6 +328,50 @@ const AvantikaPortal = () => {
       document.fonts.load(`400 24px "${f.family}"`).catch(() => {});
     });
   }, []);
+
+  // Persist draft state in sessionStorage so accidental page refresh doesn't clear work
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          activePage,
+          wizardStep,
+          designTab,
+          mediaType,
+          languageCode,
+          showAddressPreview,
+          csvContacts,
+          previewContactIdx,
+          sampleContact,
+          templateForm,
+          templateSaved,
+          documentFilename,
+          csvImported,
+          csvPreviewRows,
+          importedCount,
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    activePage,
+    wizardStep,
+    designTab,
+    mediaType,
+    languageCode,
+    showAddressPreview,
+    csvContacts,
+    previewContactIdx,
+    sampleContact,
+    templateForm,
+    templateSaved,
+    documentFilename,
+    csvImported,
+    csvPreviewRows,
+    importedCount,
+  ]);
 
   const previewScaleX =
     imgMetrics.naturalWidth > 0 && imgMetrics.displayWidth > 0
