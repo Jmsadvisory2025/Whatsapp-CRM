@@ -11,3 +11,7 @@ export const canViewClients = (email = "") => {
   email = email.toLowerCase().trim();
   return isTechProvider(email) && email !== "japan@jmstech.co";
 };
+
+export const canViewAuditLogs = (email = "") => {
+  return email.toLowerCase().trim() === "pranjalvejani2111@gmail.com";
+};

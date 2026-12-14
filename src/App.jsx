@@ -33,6 +33,7 @@ axios.interceptors.response.use(
 );
 
 const TechProviderClients = lazy(() => import("./pages/TechProviderClients"));
+const AuditLogs = lazy(() => import("./pages/AuditLogs"));
 const LandingPage = lazy(() => import("./pages/LandingPage"));
 const SignUp = lazy(() => import("./pages/SignUp"));
 const SignIn = lazy(() => import("./pages/SignIn"));
@@ -213,6 +214,14 @@ const router = createBrowserRouter(
           element: (
             <Suspense fallback={<LoaderDemo />}>
               <TechProviderClients />
+            </Suspense>
+          ),
+        },
+        {
+          path: "audit-logs",
+          element: (
+            <Suspense fallback={<LoaderDemo />}>
+              <AuditLogs />
             </Suspense>
           ),
         },

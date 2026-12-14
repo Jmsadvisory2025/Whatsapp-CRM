@@ -15,13 +15,14 @@ import {
   History,
   PlusCircle,
   BarChart3,
+  ScrollText,
 } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { FaMeta } from "react-icons/fa6";
 import { useSelector, useDispatch } from "react-redux";
 import { logoutUser } from "../../store/authSlice";
 import jmsLogo from "../../assets/jms.png";
-import { isTechProvider, canViewClients } from "../../store/authUtils";
+import { isTechProvider, canViewClients, canViewAuditLogs } from "../../store/authUtils";
 
 const baseMainMenuItems = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/", color: "#165DFF" },
@@ -55,6 +56,7 @@ const baseManagementItems = [
 ];
 
 const techProviderItem = { icon: Building2, label: "Clients", path: "/clients", color: "#10B981" };
+const auditLogsItem = { icon: ScrollText, label: "Audit Logs", path: "/audit-logs", color: "#165DFF" };
 
 const Sidebar = ({ onToggle = () => {} }) => {
   const navigate = useNavigate();
@@ -106,6 +108,9 @@ const Sidebar = ({ onToggle = () => {} }) => {
   }
   if (isTechProvider(userEmail) && canViewClients(userEmail)) {
     managementItems = [techProviderItem, ...managementItems];
+  }
+  if (canViewAuditLogs(userEmail)) {
+    managementItems = [...managementItems, auditLogsItem];
   }
 
   const [isCollapsed, setIsCollapsed] = useState(() => {
