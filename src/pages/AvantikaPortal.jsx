@@ -497,11 +497,10 @@ const AvantikaPortal = () => {
       const allParsed = lines.map((l) =>
         l.split(",").map((c) => c.trim().replace(/^"|"$/g, ""))
       );
-      setCsvPreviewRows(allParsed.slice(0, 7));
-
       const hasHeader =
         allParsed.length > 0 && /[a-zA-Z]/.test(allParsed[0][0] || "");
       const dataRows = hasHeader ? allParsed.slice(1) : allParsed;
+      setCsvPreviewRows(dataRows);
       const formattedContacts = dataRows
         .filter((cols) => (cols[0] || "").trim())
         .map((cols) => {
@@ -1657,29 +1656,37 @@ const AvantikaPortal = () => {
                       </label>
 
                       {csvPreviewRows.length > 0 && (
-                        <div className="overflow-x-auto rounded-xl border border-slate-200">
-                          <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-50 border-b border-slate-200 text-[#64748B]">
-                              <tr>
-                                <th className="px-4 py-2 font-semibold">Phone</th>
-                                <th className="px-4 py-2 font-semibold">Name</th>
-                                {mediaType === "image" && (
-                                  <th className="px-4 py-2 font-semibold">Address</th>
-                                )}
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {csvPreviewRows.map((cols, idx) => (
-                                <tr key={idx}>
-                                  <td className="px-4 py-2 font-mono">{cols[0] || "-"}</td>
-                                  <td className="px-4 py-2">{cols[1] || "-"}</td>
+                        <div className="rounded-xl border border-slate-200 overflow-hidden">
+                          <div className="px-4 py-2 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between text-[11px] font-medium text-[#64748B]">
+                            <span>CSV Preview</span>
+                            <span>{csvPreviewRows.length} numbers</span>
+                          </div>
+                          <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                            <table className="w-full text-left text-xs">
+                              <thead className="bg-slate-50 border-b border-slate-200 text-[#64748B] sticky top-0 z-10">
+                                <tr>
+                                  <th className="px-4 py-2 font-semibold w-12">#</th>
+                                  <th className="px-4 py-2 font-semibold">Phone</th>
+                                  <th className="px-4 py-2 font-semibold">Name</th>
                                   {mediaType === "image" && (
-                                    <td className="px-4 py-2 text-[#64748B]">{cols[2] || "-"}</td>
+                                    <th className="px-4 py-2 font-semibold">Address</th>
                                   )}
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {csvPreviewRows.map((cols, idx) => (
+                                  <tr key={idx}>
+                                    <td className="px-4 py-2 text-[#64748B]">{idx + 1}</td>
+                                    <td className="px-4 py-2 font-mono">{cols[0] || "-"}</td>
+                                    <td className="px-4 py-2">{cols[1] || "-"}</td>
+                                    {mediaType === "image" && (
+                                      <td className="px-4 py-2 text-[#64748B]">{cols[2] || "-"}</td>
+                                    )}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
                         </div>
                       )}
 
