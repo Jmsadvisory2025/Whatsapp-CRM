@@ -460,11 +460,8 @@ const Campaign = () => {
 
         if (st === "read") {
           read += 1;
-          delivered += 1;
-          sent += 1;
         } else if (st === "delivered") {
           delivered += 1;
-          sent += 1;
         } else if (st === "sent") {
           sent += 1;
         } else if (st === "failed" || hasRealError) {
@@ -477,10 +474,12 @@ const Campaign = () => {
       });
 
       return {
-        sent:
-          campaignObj.total_count ??
-          campaignObj.recipient_count ??
-          recipientsList.length,
+        total:
+          recipientsList.length ||
+          campaignObj.total_count ||
+          campaignObj.recipient_count ||
+          0,
+        sent,
         delivered,
         read,
         failed: failedRecipients.length,
@@ -489,12 +488,13 @@ const Campaign = () => {
     }
 
     return {
-      sent:
+      total:
         campaignObj.total_count ??
+        campaignObj.recipient_count ??
         campaignObj.sent_count ??
         campaignObj.total_sent ??
-        campaignObj.recipient_count ??
         0,
+      sent: campaignObj.sent_count ?? campaignObj.total_sent ?? 0,
       delivered: campaignObj.delivered_count ?? 0,
       read: campaignObj.read_count ?? 0,
       failed: campaignObj.failed_count ?? 0,
@@ -2343,19 +2343,20 @@ const Campaign = () => {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full table-fixed min-w-[960px]">
+              <table className="w-full table-fixed min-w-[1040px]">
                 <thead className="bg-slate-50/80 border-b border-slate-300">
                   <tr>
                     {[
-                      { label: "Campaign", width: "w-[18%] text-left" },
-                      { label: "Template", width: "w-[17%] text-left" },
-                      { label: "Sent", width: "w-[8%] text-center" },
-                      { label: "Delivered", width: "w-[10%] text-center" },
-                      { label: "Read", width: "w-[8%] text-center" },
-                      { label: "Failed", width: "w-[11%] text-center" },
+                      { label: "Campaign", width: "w-[16%] text-left" },
+                      { label: "Template", width: "w-[15%] text-left" },
+                      { label: "Total", width: "w-[7%] text-center" },
+                      { label: "Sent", width: "w-[7%] text-center" },
+                      { label: "Delivered", width: "w-[9%] text-center" },
+                      { label: "Read", width: "w-[7%] text-center" },
+                      { label: "Failed", width: "w-[10%] text-center" },
                       { label: "Status", width: "w-[10%] text-center" },
-                      { label: "Date", width: "w-[12%] text-left" },
-                      { label: "Report", width: "w-[9%] text-center" },
+                      { label: "Date", width: "w-[11%] text-left" },
+                      { label: "Report", width: "w-[8%] text-center" },
                     ].map((col) => (
                       <th
                         key={col.label}
@@ -2372,26 +2373,19 @@ const Campaign = () => {
                     const stats = campaignStatsMap[c.id];
                     const isLoadingStats = stats?.loading;
 
-                    const sentVal =
-                      stats?.sent ??
+                    const totalVal =
+                      stats?.total ??
                       c.total_count ??
+                      c.recipient_count ??
                       c.sent_count ??
                       c.total_sent ??
-                      c.recipient_count ??
                       0;
+                    const sentVal =
+                      stats?.sent ?? c.sent_count ?? c.total_sent ?? 0;
                     const deliveredVal =
                       stats?.delivered ?? c.delivered_count ?? 0;
                     const readVal = stats?.read ?? c.read_count ?? 0;
-
-                    // Compute failed count: if detail loaded, use exact failed count;
-                    // otherwise use max of c.failed_count or (sent - delivered) when delivered > 0
-                    const fallbackFailed = Math.max(
-                      c.failed_count ?? 0,
-                      deliveredVal > 0 && sentVal > deliveredVal
-                        ? sentVal - deliveredVal
-                        : 0
-                    );
-                    const failedVal = stats?.failed ?? fallbackFailed;
+                    const failedVal = stats?.failed ?? c.failed_count ?? 0;
 
                     return (
                       <tr
@@ -2418,11 +2412,25 @@ const Campaign = () => {
                           </div>
                         </td>
 
-                        {/* Sent */}
+                        {/* Total */}
                         <td className="px-4 py-3.5 text-center">
                           <span className="inline-block px-2 py-0.5 bg-slate-100 border border-slate-300 rounded-md text-[11px] font-semibold text-[#172033] tabular-nums">
-                            {sentVal}
+                            {totalVal}
                           </span>
+                        </td>
+
+                        {/* Sent */}
+                        <td className="px-4 py-3.5 text-center">
+                          {isLoadingStats ? (
+                            <Loader2
+                              size={13}
+                              className="animate-spin text-[#94A3B8] mx-auto"
+                            />
+                          ) : (
+                            <span className="inline-block px-2 py-0.5 bg-amber-50 border border-amber-200/70 rounded-md text-[11px] font-semibold text-amber-700 tabular-nums">
+                              {sentVal}
+                            </span>
+                          )}
                         </td>
 
                         {/* Delivered */}
