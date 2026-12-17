@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import {
@@ -33,27 +33,36 @@ import {
   BadgeCheck,
   Maximize2,
   Info,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { logoutUser } from "../store/authSlice";
 import jmsLogo from "../assets/jms.png";
 import {
   JAIVIK_PHONE_NUMBER_ID,
-  uploadAvantikaTemplate,
-  uploadAvantikaCsv,
-  runAvantikaCampaign,
-  fetchAvantikaHistory,
-  fetchAvantikaPreview,
-} from "../services/avantikaApi";
+  uploadJaivikTemplate,
+  uploadJaivikCsv,
+  runJaivikCampaign,
+  fetchJaivikHistory,
+  fetchJaivikPreview,
+  fetchContactLists,
+  uploadContactList,
+  fetchContactListDetail,
+  updateContactList,
+  deleteContactList,
+  appendContactsToList,
+  deleteContactFromList,
+} from "../services/jaivikApi";
 
-const DRAFT_STORAGE_KEY = "avantika_portal_draft_v1";
+const DRAFT_STORAGE_KEY = "jaivik_portal_draft_v1";
 
 const loadDraft = () => {
   try {
-    const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    sessionStorage.removeItem(DRAFT_STORAGE_KEY);
   } catch {
-    return null;
+    // Ignore storage errors
   }
+  return null;
 };
 
 const FONT_OPTIONS = [
@@ -69,7 +78,7 @@ const getFontFamily = (fontValue) => {
   return `"${match.family}", ${match.fallback}`;
 };
 
-const AVANTIKA_FONT_FACE_CSS = FONT_OPTIONS.map(
+const JAIVIK_FONT_FACE_CSS = FONT_OPTIONS.map(
   (f) => `
 @font-face {
   font-family: '${f.family}';
@@ -129,7 +138,181 @@ const formatBytes = (bytes) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-const AvantikaPortal = () => {
+const ContactImagePreview = ({
+  baseImageFile,
+  baseImage,
+  templateSaved,
+  naturalWidth,
+  naturalHeight,
+  templateForm,
+  contact,
+  showAddress,
+  className = "",
+}) => {
+  const containerRef = useRef(null);
+  const thumbRef = useRef(null);
+  const [isVisible, setIsVisible] = useState(false);
+  const [scale, setScale] = useState({ x: 0, y: 0 });
+  const [textLayer, setTextLayer] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setIsVisible(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "200px" }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = thumbRef.current;
+    if (!el || !naturalWidth || !naturalHeight) return;
+    const update = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) {
+        setScale({
+          x: el.clientWidth / naturalWidth,
+          y: el.clientHeight / naturalHeight,
+        });
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [naturalWidth, naturalHeight, baseImage]);
+
+  const showAddr = Boolean((contact.address || "").trim());
+
+  useEffect(() => {
+    if (!isVisible || (!baseImageFile && !templateSaved) || !baseImage) return;
+    let cancelled = false;
+
+    const originX =
+      naturalWidth > 0
+        ? Math.round(naturalWidth / 2)
+        : Math.max(500, Number(templateForm.name_x) || 500);
+    const originY =
+      naturalHeight > 0
+        ? Math.round(naturalHeight / 2)
+        : Math.max(500, Number(templateForm.name_y) || 500);
+
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const fd = new FormData();
+        if (baseImageFile) fd.append("base_image", baseImageFile);
+        Object.entries(templateForm).forEach(([k, v]) => {
+          if (k === "name_x" || k === "name_y") return;
+          if (v !== "" && v !== null && v !== undefined) fd.append(k, String(v));
+        });
+        fd.append("name_x", String(originX));
+        fd.append("name_y", String(originY));
+        fd.append("text_only", "true");
+        fd.append("sample_name", contact.name || "Name");
+        fd.append("sample_address", showAddr ? contact.address || "" : "");
+        const cleanSamplePhone = (contact.phone || "Phone number").replace(
+          /[\s\-()]/g,
+          ""
+        );
+        fd.append("sample_phone", cleanSamplePhone);
+
+        const blob = await fetchJaivikPreview(fd);
+        if (cancelled) return;
+        if (blob && blob.type === "image/png") {
+          const objectUrl = URL.createObjectURL(blob);
+          setTextLayer((prev) => {
+            if (prev?.url) URL.revokeObjectURL(prev.url);
+            return { url: objectUrl, originX, originY };
+          });
+        }
+      } catch {
+        // Ignore individual preview errors
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    isVisible,
+    baseImageFile,
+    baseImage,
+    templateSaved,
+    naturalWidth,
+    naturalHeight,
+    templateForm.font_size,
+    templateForm.address_font_size,
+    templateForm.phone_font_size,
+    templateForm.name_font,
+    templateForm.address_font,
+    templateForm.phone_font,
+    templateForm.text_color,
+    showAddr,
+    contact.name,
+    contact.address,
+    contact.phone,
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    return () => {
+      if (textLayer?.url) URL.revokeObjectURL(textLayer.url);
+    };
+  }, [textLayer]);
+
+  return (
+    <div
+      ref={containerRef}
+      className={`relative overflow-hidden bg-slate-100 select-none ${className}`}
+    >
+      <img
+        ref={thumbRef}
+        src={baseImage}
+        alt={contact.name || contact.phone || "Preview"}
+        loading="lazy"
+        draggable={false}
+        onLoad={() => {
+          if (thumbRef.current && naturalWidth > 0 && naturalHeight > 0) {
+            setScale({
+              x: thumbRef.current.clientWidth / naturalWidth,
+              y: thumbRef.current.clientHeight / naturalHeight,
+            });
+          }
+        }}
+        className="block w-full h-auto object-contain pointer-events-none"
+      />
+      {textLayer && (
+        <img
+          src={textLayer.url}
+          alt="Exact PIL preview"
+          draggable={false}
+          style={{
+            transform: `translate(${((Number(templateForm.name_x) || 0) - textLayer.originX) * scale.x}px, ${((Number(templateForm.name_y) || 0) - textLayer.originY) * scale.y}px)`,
+            willChange: "transform",
+          }}
+          className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+        />
+      )}
+      {loading && !textLayer && (
+        <div className="absolute inset-0 bg-slate-900/5 flex items-center justify-center pointer-events-none">
+          <Loader2 size={16} className="animate-spin text-[#165DFF]" />
+        </div>
+      )}
+    </div>
+  );
+};
+
+const JaivikPortal = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
@@ -226,6 +409,87 @@ const AvantikaPortal = () => {
   const [csvFile, setCsvFile] = useState(null);
   const [csvImported, setCsvImported] = useState(initialDraft?.csvImported || false);
   const [csvPreviewRows, setCsvPreviewRows] = useState(initialDraft?.csvPreviewRows || []);
+  const [csvRowFilter, setCsvRowFilter] = useState("all");
+  const [csvSearch, setCsvSearch] = useState("");
+
+  // Multiple CSV Contact Lists state
+  const [contactLists, setContactLists] = useState([]);
+  const [listsLoading, setListsLoading] = useState(false);
+  const [selectedListId, setSelectedListId] = useState("");
+  const [selectedListContacts, setSelectedListContacts] = useState([]);
+  const [showAddNumbers, setShowAddNumbers] = useState(false);
+  const [addNumbersTab, setAddNumbersTab] = useState("manual"); // "manual" | "csv"
+  const [manualContactRows, setManualContactRows] = useState([
+    { phone: "", name: "", address: "" },
+  ]);
+  const [extraCsvFile, setExtraCsvFile] = useState(null);
+  const [listActionLoading, setListActionLoading] = useState(false);
+  const [showDeleteListModal, setShowDeleteListModal] = useState(false);
+
+  const csvAnalysis = useMemo(() => {
+    const seen = new Map();
+    let validCount = 0;
+    let duplicateCount = 0;
+    let invalidCount = 0;
+
+    const rows = csvPreviewRows.map((cols, idx) => {
+      const rawPhone = (cols[0] || "").trim();
+      const digits = rawPhone.replace(/\D/g, "");
+      let status = "valid";
+      let reason = "";
+
+      if (!rawPhone || !digits) {
+        status = "invalid";
+        reason = "Missing phone";
+        invalidCount++;
+      } else if (/[a-zA-Z]/.test(rawPhone)) {
+        status = "invalid";
+        reason = "Contains letters";
+        invalidCount++;
+      } else if (digits.length < 10 || digits.length > 15) {
+        status = "invalid";
+        reason = `Invalid length (${digits.length} digits)`;
+        invalidCount++;
+      } else {
+        const normalized = digits.length === 10 ? `91${digits}` : digits;
+        if (seen.has(normalized)) {
+          status = "duplicate";
+          reason = `Duplicate of #${seen.get(normalized)}`;
+          duplicateCount++;
+        } else {
+          seen.set(normalized, idx + 1);
+          status = "valid";
+          validCount++;
+        }
+      }
+
+      return {
+        rowNumber: idx + 1,
+        contactId: selectedListId ? selectedListContacts[idx]?.id ?? null : null,
+        phone: cols[0] || "-",
+        name: cols[1] || "-",
+        address: cols[2] || "-",
+        status,
+        reason,
+      };
+    });
+
+    return { rows, validCount, duplicateCount, invalidCount, total: rows.length };
+  }, [csvPreviewRows, selectedListId, selectedListContacts]);
+
+  const filteredCsvRows = useMemo(() => {
+    const q = csvSearch.trim().toLowerCase();
+    return csvAnalysis.rows.filter((r) => {
+      if (csvRowFilter !== "all" && r.status !== csvRowFilter) return false;
+      if (!q) return true;
+      return (
+        r.phone.toLowerCase().includes(q) ||
+        r.name.toLowerCase().includes(q) ||
+        r.address.toLowerCase().includes(q) ||
+        r.reason.toLowerCase().includes(q)
+      );
+    });
+  }, [csvAnalysis.rows, csvRowFilter, csvSearch]);
   const [csvLoading, setCsvLoading] = useState(false);
   const [csvFeedback, setCsvFeedback] = useState(null);
   const [importedCount, setImportedCount] = useState(initialDraft?.importedCount ?? null);
@@ -328,62 +592,9 @@ const AvantikaPortal = () => {
   useEffect(() => {
     if (typeof document === "undefined" || !document.fonts?.load) return;
     FONT_OPTIONS.forEach((f) => {
-      document.fonts.load(`400 24px "${f.family}"`).catch(() => {});
+      document.fonts.load(`400 24px "${f.family}"`).catch(() => { });
     });
   }, []);
-
-  // Persist draft state in sessionStorage so accidental page refresh doesn't clear work
-  useEffect(() => {
-    if (campaignResult) {
-      try {
-        sessionStorage.removeItem(DRAFT_STORAGE_KEY);
-      } catch {
-        // Ignore storage errors
-      }
-      return;
-    }
-    try {
-      sessionStorage.setItem(
-        DRAFT_STORAGE_KEY,
-        JSON.stringify({
-          activePage,
-          wizardStep,
-          designTab,
-          mediaType,
-          languageCode,
-          showAddressPreview,
-          csvContacts,
-          previewContactIdx,
-          sampleContact,
-          templateForm,
-          templateSaved,
-          documentFilename,
-          csvImported,
-          csvPreviewRows,
-          importedCount,
-        })
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [
-    campaignResult,
-    activePage,
-    wizardStep,
-    designTab,
-    mediaType,
-    languageCode,
-    showAddressPreview,
-    csvContacts,
-    previewContactIdx,
-    sampleContact,
-    templateForm,
-    templateSaved,
-    documentFilename,
-    csvImported,
-    csvPreviewRows,
-    importedCount,
-  ]);
 
   const previewScaleX =
     imgMetrics.naturalWidth > 0 && imgMetrics.displayWidth > 0
@@ -479,6 +690,172 @@ const AvantikaPortal = () => {
     }
   };
 
+  const formatPhoneForDisplay = (raw) => {
+    const digits = String(raw || "").replace(/^\+/, "").replace(/\s+/g, "");
+    if (digits.length === 10) return `+91 ${digits}`;
+    if (digits.length === 12 && digits.startsWith("91")) return `+91 ${digits.slice(2)}`;
+    return raw || "";
+  };
+
+  const loadContactLists = useCallback(async () => {
+    setListsLoading(true);
+    try {
+      const data = await fetchContactLists();
+      setContactLists(data?.lists || []);
+    } catch {
+      // Silent fail on initial dropdown load
+    } finally {
+      setListsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadContactLists();
+  }, [loadContactLists]);
+
+  const loadSelectedList = useCallback(async (listId) => {
+    if (!listId) return;
+    setListActionLoading(true);
+    setCsvFeedback(null);
+    try {
+      const data = await fetchContactListDetail(listId);
+      const contacts = data?.contacts || [];
+      setSelectedListContacts(contacts);
+      const rows = contacts.map((c) => [c.phone || "", c.name || "", c.address || ""]);
+      setCsvPreviewRows(rows);
+      const formatted = contacts.map((c) => ({
+        phone: formatPhoneForDisplay(c.phone),
+        name: (c.name || "").trim(),
+        address: (c.address || "").trim(),
+      }));
+      setCsvContacts(formatted);
+      setPreviewContactIdx(0);
+      setImportedCount(contacts.length);
+      setCsvImported(true);
+      setCsvFile(null);
+      if (formatted.length > 0) {
+        const first = formatted[0];
+        setShowAddressPreview(Boolean(first.address));
+        setSampleContact({
+          name: first.name || "Name",
+          address: first.address || "Address",
+          phone: first.phone || "Phone number",
+        });
+      }
+    } catch (err) {
+      setCsvFeedback({ type: "error", message: extractError(err) });
+    } finally {
+      setListActionLoading(false);
+    }
+  }, []);
+
+  const handleSelectListChange = async (nextId) => {
+    setSelectedListId(nextId);
+    setShowAddNumbers(false);
+    setCsvFeedback(null);
+    setCsvRowFilter("all");
+    setCsvSearch("");
+    if (!nextId) {
+      setSelectedListContacts([]);
+      setCsvPreviewRows([]);
+      setCsvContacts([]);
+      setImportedCount(null);
+      setCsvImported(false);
+      setCsvFile(null);
+      return;
+    }
+    await loadSelectedList(nextId);
+  };
+
+  const handleDeleteList = async () => {
+    if (!selectedListId) return;
+    setListActionLoading(true);
+    setCsvFeedback(null);
+    try {
+      await deleteContactList(selectedListId);
+      setShowDeleteListModal(false);
+      setSelectedListId("");
+      setSelectedListContacts([]);
+      setCsvPreviewRows([]);
+      setCsvContacts([]);
+      setImportedCount(null);
+      setCsvImported(false);
+      setShowAddNumbers(false);
+      await loadContactLists();
+      setCsvFeedback({ type: "success", message: "Contact list deleted." });
+    } catch (err) {
+      setShowDeleteListModal(false);
+      setCsvFeedback({ type: "error", message: extractError(err) });
+    } finally {
+      setListActionLoading(false);
+    }
+  };
+
+  const handleAddManualNumbers = async () => {
+    if (!selectedListId) return;
+    const contacts = manualContactRows
+      .map((r) => ({
+        phone: (r.phone || "").trim(),
+        name: (r.name || "").trim(),
+        address: (r.address || "").trim(),
+      }))
+      .filter((c) => c.phone);
+    if (!contacts.length) return;
+
+    setListActionLoading(true);
+    setCsvFeedback(null);
+    try {
+      const res = await appendContactsToList(selectedListId, { contacts });
+      setManualContactRows([{ phone: "", name: "", address: "" }]);
+      setShowAddNumbers(false);
+      await loadSelectedList(selectedListId);
+      await loadContactLists();
+      setCsvFeedback({
+        type: "success",
+        message: `${res.added_count ?? contacts.length} added, ${res.updated_count ?? 0} updated (Total: ${res.total_contacts ?? ""}).`,
+      });
+    } catch (err) {
+      setCsvFeedback({ type: "error", message: extractError(err) });
+    } finally {
+      setListActionLoading(false);
+    }
+  };
+
+  const handleExtraCsvSubmit = async () => {
+    if (!selectedListId || !extraCsvFile) return;
+    setListActionLoading(true);
+    setCsvFeedback(null);
+    try {
+      const res = await updateContactList(selectedListId, { csvFile: extraCsvFile });
+      setCsvFeedback({
+        type: "success",
+        message: `CSV replaced: ${res.imported_count ?? 0} contacts imported.`,
+      });
+      setExtraCsvFile(null);
+      setShowAddNumbers(false);
+      await loadSelectedList(selectedListId);
+      await loadContactLists();
+    } catch (err) {
+      setCsvFeedback({ type: "error", message: extractError(err) });
+    } finally {
+      setListActionLoading(false);
+    }
+  };
+
+  const handleDeleteSingleContact = async (contactId) => {
+    if (!selectedListId || !contactId) return;
+    setListActionLoading(true);
+    try {
+      await deleteContactFromList(selectedListId, contactId);
+      await loadSelectedList(selectedListId);
+      await loadContactLists();
+    } catch (err) {
+      setCsvFeedback({ type: "error", message: extractError(err) });
+    } finally {
+      setListActionLoading(false);
+    }
+  };
+
   const handleCsvSelect = (e) => {
     const file = e.target.files?.[0] || null;
     setCsvFile(file);
@@ -543,7 +920,7 @@ const AvantikaPortal = () => {
       Object.entries(templateForm).forEach(([k, v]) => {
         if (v !== "" && v !== null && v !== undefined) fd.append(k, String(v));
       });
-      const res = await uploadAvantikaTemplate(fd);
+      const res = await uploadJaivikTemplate(fd);
       setTemplateSaved(true);
       setTemplateFeedback({
         type: "success",
@@ -571,13 +948,19 @@ const AvantikaPortal = () => {
     setCsvLoading(true);
     setCsvFeedback(null);
     try {
-      const res = await uploadAvantikaCsv(csvFile);
-      const count = res.imported_count ?? 0;
+      const res = await uploadContactList(csvFile);
+      const count = res.imported_count ?? res.list?.contact_count ?? 0;
       setImportedCount(count);
       setCsvImported(true);
+      await loadContactLists();
+      if (res.list?.id) {
+        const newId = String(res.list.id);
+        setSelectedListId(newId);
+        await loadSelectedList(newId);
+      }
       setCsvFeedback({
         type: "success",
-        message: `${count} contacts imported successfully.`,
+        message: `${count} contacts imported successfully into "${res.list?.name || csvFile.name}".`,
       });
       return true;
     } catch (err) {
@@ -616,13 +999,16 @@ const AvantikaPortal = () => {
       const fd = new FormData();
       fd.append("media_type", mediaType);
       fd.append("language_code", languageCode || "en");
+      if (selectedListId) {
+        fd.append("contact_list_id", String(selectedListId));
+      }
       if (mediaType !== "image" && mediaFile) {
         fd.append("media_file", mediaFile);
         if (mediaType === "document" && documentFilename.trim()) {
           fd.append("document_filename", documentFilename.trim());
         }
       }
-      const res = await runAvantikaCampaign(fd);
+      const res = await runJaivikCampaign(fd);
       setCampaignResult(res);
       // Clear saved draft so page refresh starts fresh, while keeping preview visible on screen
       try {
@@ -643,7 +1029,7 @@ const AvantikaPortal = () => {
       setHistoryLoading(true);
       setHistoryError("");
       try {
-        const data = await fetchAvantikaHistory({
+        const data = await fetchJaivikHistory({
           campaign_run_id: f.campaign_run_id.trim(),
           template_id: f.template_id.trim(),
           status: f.status,
@@ -784,7 +1170,7 @@ const AvantikaPortal = () => {
           .replace(/[\s\-()]/g, "");
         fd.append("sample_phone", cleanSamplePhone);
 
-        const blob = await fetchAvantikaPreview(fd);
+        const blob = await fetchJaivikPreview(fd);
         if (cancelled) return;
         if (blob && blob.type === "image/png") {
           const objectUrl = URL.createObjectURL(blob);
@@ -862,7 +1248,7 @@ const AvantikaPortal = () => {
           .replace(/[\s\-()]/g, "");
         fd.append("sample_phone", cleanSamplePhone);
 
-        const blob = await fetchAvantikaPreview(fd);
+        const blob = await fetchJaivikPreview(fd);
         if (cancelled) return;
         const objectUrl = URL.createObjectURL(blob);
         setPilPreviewUrl((prev) => {
@@ -1233,7 +1619,7 @@ const AvantikaPortal = () => {
 
   return (
     <div className="flex h-screen bg-[#FAFAFC] text-[#172033] font-sans overflow-hidden">
-      <style>{AVANTIKA_FONT_FACE_CSS}</style>
+      <style>{JAIVIK_FONT_FACE_CSS}</style>
 
       <aside className="hidden lg:flex flex-shrink-0">{renderSidebar()}</aside>
 
@@ -1564,7 +1950,8 @@ const AvantikaPortal = () => {
                             disabled={
                               templateLoading ||
                               Boolean(mediaFileError) ||
-                              (mediaType === "image" && templateFeedback?.type === "error")
+                              (mediaType === "image" && (!templateSaved || templateFeedback?.type === "error")) ||
+                              ((mediaType === "video" || mediaType === "document") && !mediaFile)
                             }
                             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#165DFF] hover:bg-[#1249CC] text-white text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
@@ -1575,9 +1962,80 @@ const AvantikaPortal = () => {
                       </div>
                     </div>
 
-                    <div className="lg:col-span-6 lg:sticky lg:top-6">
+                    <div className="lg:col-span-6">
                       {renderPreviewCard(true)}
                     </div>
+
+                    {csvContacts.length > 0 && (
+                      <div className="lg:col-span-12 bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+                        <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5">
+                            <Users size={16} className="text-[#165DFF]" />
+                            <h3 className="text-sm font-bold text-[#172033]">
+                              All Contacts Preview
+                            </h3>
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#165DFF]/10 text-[#165DFF]">
+                              {csvContacts.length}
+                            </span>
+                            <span className="hidden sm:inline text-xs text-[#64748B]">
+                              · Click any contact to focus above
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+                          {csvContacts.map((contact, idx) => {
+                            const isSelected = idx === previewContactIdx;
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => setPreviewContactIdx(idx)}
+                                className={`group text-left rounded-xl border overflow-hidden transition-all cursor-pointer flex flex-col bg-white ${isSelected
+                                  ? "border-[#165DFF] ring-2 ring-[#165DFF]/20 shadow-sm"
+                                  : "border-slate-200 hover:border-slate-300 hover:shadow-sm"
+                                  }`}
+                              >
+                                {mediaType === "image" && baseImagePreview && (
+                                  <ContactImagePreview
+                                    baseImageFile={baseImage}
+                                    baseImage={baseImagePreview}
+                                    templateSaved={templateSaved}
+                                    naturalWidth={imgMetrics.naturalWidth}
+                                    naturalHeight={imgMetrics.naturalHeight}
+                                    templateForm={templateForm}
+                                    contact={contact}
+                                    showAddress={showAddressPreview}
+                                    className="w-full border-b border-slate-100"
+                                  />
+                                )}
+                                <div className="p-3 space-y-0.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-bold text-[#172033] truncate">
+                                      {contact.name || "-"}
+                                    </span>
+                                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${isSelected
+                                      ? "bg-[#165DFF] text-white"
+                                      : "bg-slate-100 text-[#64748B]"
+                                      }`}>
+                                      #{idx + 1}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] font-mono text-[#475569] truncate">
+                                    {contact.phone || "-"}
+                                  </p>
+                                  {mediaType === "image" && contact.address && (
+                                    <p className="text-[11px] text-[#64748B] truncate">
+                                      {contact.address}
+                                    </p>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1635,31 +2093,289 @@ const AvantikaPortal = () => {
                     )}
 
                     <form onSubmit={handleCsvUpload} className="space-y-4">
-                      <label className="flex flex-col items-center justify-center gap-2 p-8 rounded-2xl border-2 border-dashed border-slate-300 bg-[#FAFAFC] hover:border-[#165DFF] cursor-pointer transition-colors">
-                        <FileSpreadsheet size={30} className="text-[#165DFF]" />
-                        <span className="text-xs font-semibold text-[#172033]">
-                          {csvFile ? csvFile.name : "Click to choose your .csv file"}
-                        </span>
-                        <span className="text-[11px] text-[#64748B]">
-                          {csvFile
-                            ? formatBytes(csvFile.size)
-                            : mediaType === "image"
-                              ? "phone, name, address"
-                              : "phone, name"}
-                        </span>
-                        <input
-                          type="file"
-                          accept=".csv,text/csv"
-                          onChange={handleCsvSelect}
-                          className="hidden"
-                        />
-                      </label>
+                      {/* Saved CSV Lists Dropdown & Actions */}
+                      <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200 space-y-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex-1 min-w-[200px]">
+                            <label className="block text-[11px] font-semibold text-[#64748B] mb-1">
+                              Select Saved CSV List or Upload New
+                            </label>
+                            <select
+                              value={selectedListId}
+                              onChange={(e) => handleSelectListChange(e.target.value)}
+                              disabled={listsLoading || listActionLoading}
+                              className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#172033] focus:outline-none focus:border-[#165DFF]"
+                            >
+                              <option value="">+ Upload New CSV</option>
+                              {contactLists.map((lst) => (
+                                <option key={lst.id} value={String(lst.id)}>
+                                  {lst.name} ({lst.contact_count} contacts)
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {selectedListId && (
+                            <div className="flex items-center gap-1.5 pt-4 sm:pt-5">
+                              <button
+                                type="button"
+                                onClick={() => setShowAddNumbers((v) => !v)}
+                                disabled={listActionLoading}
+                                className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${showAddNumbers
+                                  ? "border-[#165DFF] bg-[#165DFF] text-white"
+                                  : "border-[#165DFF]/30 bg-[#165DFF]/5 text-[#165DFF] hover:bg-[#165DFF]/10"
+                                  }`}
+                              >
+                                <Plus size={13} />
+                                <span>Add / Update</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setShowDeleteListModal(true)}
+                                disabled={listActionLoading}
+                                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-600 hover:bg-red-100 cursor-pointer"
+                                title="Delete entire list"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Inline Add Numbers / Replace CSV Panel */}
+                        {selectedListId && showAddNumbers && (
+                          <div className="pt-3 border-t border-slate-200/80 space-y-3">
+                            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setAddNumbersTab("manual")}
+                                className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer ${addNumbersTab === "manual"
+                                  ? "bg-[#165DFF] text-white"
+                                  : "text-[#64748B] hover:text-[#172033]"
+                                  }`}
+                              >
+                                Add Numbers Manually
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setAddNumbersTab("csv")}
+                                className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer ${addNumbersTab === "csv"
+                                  ? "bg-[#165DFF] text-white"
+                                  : "text-[#64748B] hover:text-[#172033]"
+                                  }`}
+                              >
+                                Replace CSV
+                              </button>
+                            </div>
+
+                            {addNumbersTab === "manual" ? (
+                              <div className="space-y-2.5">
+                                <div className="space-y-2">
+                                  {manualContactRows.map((row, idx) => (
+                                    <div
+                                      key={idx}
+                                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                                    >
+                                      <input
+                                        type="text"
+                                        value={row.phone}
+                                        onChange={(e) =>
+                                          setManualContactRows((prev) =>
+                                            prev.map((item, i) =>
+                                              i === idx ? { ...item, phone: e.target.value } : item
+                                            )
+                                          )
+                                        }
+                                        placeholder="Phone * (e.g. 9876543210)"
+                                        className="sm:col-span-4 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-mono text-[#172033] focus:outline-none focus:border-[#165DFF]"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={row.name}
+                                        onChange={(e) =>
+                                          setManualContactRows((prev) =>
+                                            prev.map((item, i) =>
+                                              i === idx ? { ...item, name: e.target.value } : item
+                                            )
+                                          )
+                                        }
+                                        placeholder="Name"
+                                        className="sm:col-span-4 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-[#172033] focus:outline-none focus:border-[#165DFF]"
+                                      />
+                                      <div className="sm:col-span-4 flex items-center gap-1.5">
+                                        <input
+                                          type="text"
+                                          value={row.address}
+                                          onChange={(e) =>
+                                            setManualContactRows((prev) =>
+                                              prev.map((item, i) =>
+                                                i === idx ? { ...item, address: e.target.value } : item
+                                              )
+                                            )
+                                          }
+                                          placeholder="Address"
+                                          className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-[#172033] focus:outline-none focus:border-[#165DFF]"
+                                        />
+                                        {manualContactRows.length > 1 && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setManualContactRows((prev) =>
+                                                prev.filter((_, i) => i !== idx)
+                                              )
+                                            }
+                                            className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                                            title="Remove row"
+                                          >
+                                            <X size={14} />
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                                <div className="flex items-center justify-between pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setManualContactRows((prev) => [
+                                        ...prev,
+                                        { phone: "", name: "", address: "" },
+                                      ])
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#172033] hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    <Plus size={13} />
+                                    <span>Add Row</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={handleAddManualNumbers}
+                                    disabled={
+                                      listActionLoading ||
+                                      !manualContactRows.some((r) => r.phone.trim())
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#165DFF] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                                  >
+                                    {listActionLoading && <Loader2 size={12} className="animate-spin" />}
+                                    <span>Add to List</span>
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <input
+                                  type="file"
+                                  accept=".csv,text/csv"
+                                  onChange={(e) => setExtraCsvFile(e.target.files?.[0] || null)}
+                                  className="text-xs text-[#64748B] file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-200 file:bg-white file:text-xs file:font-semibold file:text-[#172033] hover:file:bg-slate-50"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={handleExtraCsvSubmit}
+                                  disabled={listActionLoading || !extraCsvFile}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#165DFF] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                                >
+                                  {listActionLoading && <Loader2 size={12} className="animate-spin" />}
+                                  <span>Replace CSV</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* New CSV Upload Dropzone (only when "+ Upload New CSV" is selected) */}
+                      {!selectedListId && (
+                        <label className="flex flex-col items-center justify-center gap-2 p-8 rounded-2xl border-2 border-dashed border-slate-300 bg-[#FAFAFC] hover:border-[#165DFF] cursor-pointer transition-colors">
+                          <FileSpreadsheet size={30} className="text-[#165DFF]" />
+                          <span className="text-xs font-semibold text-[#172033]">
+                            {csvFile ? csvFile.name : "Click to choose your .csv file"}
+                          </span>
+                          <span className="text-[11px] text-[#64748B]">
+                            {csvFile
+                              ? formatBytes(csvFile.size)
+                              : mediaType === "image"
+                                ? "phone, name, address"
+                                : "phone, name"}
+                          </span>
+                          <input
+                            type="file"
+                            accept=".csv,text/csv"
+                            onChange={handleCsvSelect}
+                            className="hidden"
+                          />
+                        </label>
+                      )}
 
                       {csvPreviewRows.length > 0 && (
                         <div className="rounded-xl border border-slate-200 overflow-hidden">
-                          <div className="px-4 py-2 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between text-[11px] font-medium text-[#64748B]">
-                            <span>CSV Preview</span>
-                            <span>{csvPreviewRows.length} numbers</span>
+                          <div className="px-4 py-2.5 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setCsvRowFilter("all")}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${csvRowFilter === "all"
+                                  ? "bg-[#172033] text-white"
+                                  : "bg-white text-[#64748B] border border-slate-200 hover:bg-slate-100"
+                                  }`}
+                              >
+                                All ({csvAnalysis.total})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCsvRowFilter("valid")}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${csvRowFilter === "valid"
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                                  }`}
+                              >
+                                Valid ({csvAnalysis.validCount})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCsvRowFilter("duplicate")}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${csvRowFilter === "duplicate"
+                                  ? "bg-amber-500 text-white"
+                                  : "bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100"
+                                  }`}
+                              >
+                                Duplicate ({csvAnalysis.duplicateCount})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCsvRowFilter("invalid")}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${csvRowFilter === "invalid"
+                                  ? "bg-red-600 text-white"
+                                  : "bg-red-50 text-red-700 border border-red-200 hover:bg-red-100"
+                                  }`}
+                              >
+                                Invalid ({csvAnalysis.invalidCount})
+                              </button>
+                            </div>
+                            <div className="relative w-full sm:w-56">
+                              <Search
+                                size={13}
+                                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#64748B] pointer-events-none"
+                              />
+                              <input
+                                type="text"
+                                value={csvSearch}
+                                onChange={(e) => setCsvSearch(e.target.value)}
+                                placeholder="Search phone, name..."
+                                className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-[#172033] placeholder:text-slate-400 focus:outline-none focus:border-[#165DFF]"
+                              />
+                              {csvSearch && (
+                                <button
+                                  type="button"
+                                  onClick={() => setCsvSearch("")}
+                                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                                  title="Clear search"
+                                >
+                                  <X size={13} />
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <div className="overflow-x-auto max-h-96 overflow-y-auto">
                             <table className="w-full text-left text-xs">
@@ -1671,19 +2387,75 @@ const AvantikaPortal = () => {
                                   {mediaType === "image" && (
                                     <th className="px-4 py-2 font-semibold">Address</th>
                                   )}
+                                  <th className="px-4 py-2 font-semibold">Status</th>
+                                  {selectedListId && (
+                                    <th className="px-3 py-2 font-semibold w-10 text-right"></th>
+                                  )}
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
-                                {csvPreviewRows.map((cols, idx) => (
-                                  <tr key={idx}>
-                                    <td className="px-4 py-2 text-[#64748B]">{idx + 1}</td>
-                                    <td className="px-4 py-2 font-mono">{cols[0] || "-"}</td>
-                                    <td className="px-4 py-2">{cols[1] || "-"}</td>
-                                    {mediaType === "image" && (
-                                      <td className="px-4 py-2 text-[#64748B]">{cols[2] || "-"}</td>
-                                    )}
+                                {filteredCsvRows.length === 0 ? (
+                                  <tr>
+                                    <td
+                                      colSpan={(mediaType === "image" ? 5 : 4) + (selectedListId ? 1 : 0)}
+                                      className="px-4 py-6 text-center text-[#64748B]"
+                                    >
+                                      No {csvRowFilter} numbers found.
+                                    </td>
                                   </tr>
-                                ))}
+                                ) : (
+                                  filteredCsvRows.map((row) => (
+                                    <tr
+                                      key={row.rowNumber}
+                                      className={
+                                        row.status === "invalid"
+                                          ? "bg-red-50/40"
+                                          : row.status === "duplicate"
+                                            ? "bg-amber-50/40"
+                                            : ""
+                                      }
+                                    >
+                                      <td className="px-4 py-2 text-[#64748B]">{row.rowNumber}</td>
+                                      <td className="px-4 py-2 font-mono">{row.phone}</td>
+                                      <td className="px-4 py-2">{row.name}</td>
+                                      {mediaType === "image" && (
+                                        <td className="px-4 py-2 text-[#64748B]">{row.address}</td>
+                                      )}
+                                      <td className="px-4 py-2 whitespace-nowrap">
+                                        {row.status === "valid" && (
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            Valid
+                                          </span>
+                                        )}
+                                        {row.status === "duplicate" && (
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                            {row.reason}
+                                          </span>
+                                        )}
+                                        {row.status === "invalid" && (
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200">
+                                            Invalid · {row.reason}
+                                          </span>
+                                        )}
+                                      </td>
+                                      {selectedListId && (
+                                        <td className="px-3 py-2 text-right">
+                                          {row.contactId && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteSingleContact(row.contactId)}
+                                              disabled={listActionLoading}
+                                              className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                                              title="Remove contact"
+                                            >
+                                              <Trash2 size={13} />
+                                            </button>
+                                          )}
+                                        </td>
+                                      )}
+                                    </tr>
+                                  ))
+                                )}
                               </tbody>
                             </table>
                           </div>
@@ -1691,19 +2463,21 @@ const AvantikaPortal = () => {
                       )}
 
                       <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
-                        <button
-                          type="submit"
-                          disabled={csvLoading || !csvFile}
-                          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#172033] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-                        >
-                          {csvLoading && <Loader2 size={14} className="animate-spin" />}
-                          <span>Import CSV</span>
-                        </button>
+                        {!selectedListId && (
+                          <button
+                            type="submit"
+                            disabled={csvLoading || !csvFile}
+                            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#172033] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                          >
+                            {csvLoading && <Loader2 size={14} className="animate-spin" />}
+                            <span>Import CSV</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={handleCsvContinue}
-                          disabled={csvLoading}
-                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#165DFF] hover:bg-[#1249CC] text-white text-xs font-semibold shadow-xs disabled:opacity-50 cursor-pointer"
+                          disabled={csvLoading || listActionLoading || !csvImported}
+                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#165DFF] hover:bg-[#1249CC] text-white text-xs font-semibold shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                         >
                           <span>Continue to Media</span>
                           <ArrowRight size={14} />
@@ -2265,6 +3039,64 @@ const AvantikaPortal = () => {
         </div>
       )}
 
+      {/* Delete Contact List Modal */}
+      {showDeleteListModal && (() => {
+        const currentList = contactLists.find(
+          (l) => String(l.id) === String(selectedListId)
+        );
+        return (
+          <div
+            onClick={() => !listActionLoading && setShowDeleteListModal(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm bg-white rounded-2xl p-6 shadow-2xl border border-slate-200"
+            >
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-red-50 border border-red-100 flex items-center justify-center text-[#EF4444] shrink-0">
+                  <Trash2 size={18} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-[#172033]">
+                    Delete Contact List?
+                  </h3>
+                  <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
+                    Are you sure you want to delete{" "}
+                    <span className="font-semibold text-[#172033]">
+                      &ldquo;{currentList?.name || "this list"}&rdquo;
+                    </span>
+                    {currentList?.contact_count != null && (
+                      <> and all <strong>{currentList.contact_count}</strong> contacts</>
+                    )}
+                    ? This action cannot be undone.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2.5 mt-6">
+                <button
+                  type="button"
+                  disabled={listActionLoading}
+                  onClick={() => setShowDeleteListModal(false)}
+                  className="px-4 py-2 text-xs font-semibold text-[#64748B] hover:bg-slate-100 rounded-xl disabled:opacity-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={listActionLoading}
+                  onClick={handleDeleteList}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#EF4444] hover:bg-[#DC2626] rounded-xl disabled:opacity-50 cursor-pointer"
+                >
+                  {listActionLoading && <Loader2 size={13} className="animate-spin" />}
+                  <span>Delete List</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Logout Modal */}
       {showLogoutModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
@@ -2298,4 +3130,4 @@ const AvantikaPortal = () => {
   );
 };
 
-export default AvantikaPortal;
+export default JaivikPortal;
