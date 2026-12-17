@@ -24,12 +24,28 @@ const getToken = (getState) => {
 // ── Thunk: fetch templates ────────────────────────────────────────────────────
 export const fetchTemplates = createAsyncThunk(
   "templates/fetchAll",
-  async (statusFilter = "", { getState, rejectWithValue }) => {
+  async (params = {}, { getState, rejectWithValue }) => {
     const token = getToken(getState);
     if (!token) return rejectWithValue("No auth token");
     try {
-      const qs = statusFilter ? `?status=${statusFilter}` : "";
-      const resp = await fetch(`${API_BASE_URL}/api/templates/${qs}`, {
+      const normalized =
+        typeof params === "string" ? { status: params } : params || {};
+      const queryParams = new URLSearchParams();
+      if (normalized.page) queryParams.set("page", normalized.page);
+      if (normalized.pageSize || normalized.page_size) {
+        queryParams.set("page_size", normalized.pageSize || normalized.page_size);
+      }
+      if (normalized.status && normalized.status !== "ALL") {
+        queryParams.set("status", normalized.status);
+      }
+      if (normalized.category && normalized.category !== "ALL") {
+        queryParams.set("category", normalized.category);
+      }
+      if (normalized.search && normalized.search.trim()) {
+        queryParams.set("search", normalized.search.trim());
+      }
+      const qs = queryParams.toString();
+      const resp = await fetch(`${API_BASE_URL}/api/templates/${qs ? `?${qs}` : ""}`, {
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
@@ -37,7 +53,7 @@ export const fetchTemplates = createAsyncThunk(
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Failed to fetch templates");
-      return data; // { count, results }
+      return data; // { count, page, page_size, total_pages, next, previous, results }
     } catch (err) {
       return rejectWithValue(err.message);
     }
@@ -167,7 +183,8 @@ export const syncAllTemplates = createAsyncThunk(
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Sync-all failed");
-      dispatch(fetchTemplates());
+      const pageSize = getState().templates?.pagination?.pageSize || 20;
+      dispatch(fetchTemplates({ page: 1, pageSize }));
       return data; // { synced_from_meta, updated_locally, created_locally }
     } catch (err) {
       return rejectWithValue(err.message);
@@ -181,6 +198,14 @@ const templateSlice = createSlice({
   initialState: {
     list:            [],
     count:           0,
+    pagination: {
+      count:      0,
+      page:       1,
+      pageSize:   20,
+      totalPages: 1,
+      next:       null,
+      previous:   null,
+    },
     isLoading:       false,
     isCreating:      false,
     isUpdatingId:    null,   // id of the template being updated
@@ -222,8 +247,23 @@ const templateSlice = createSlice({
       })
       .addCase(fetchTemplates.fulfilled, (state, action) => {
         state.isLoading = false;
-        state.list  = action.payload.results ?? [];
-        state.count = action.payload.count   ?? 0;
+        const payload = action.payload || {};
+        const results = Array.isArray(payload) ? payload : payload.results ?? [];
+        const totalCount = Array.isArray(payload)
+          ? payload.length
+          : payload.count ?? results.length;
+        const pageSize = payload.page_size ?? state.pagination.pageSize ?? 20;
+        state.list = results;
+        state.count = totalCount;
+        state.pagination = {
+          count: totalCount,
+          page: payload.page ?? 1,
+          pageSize,
+          totalPages:
+            payload.total_pages ?? Math.max(1, Math.ceil(totalCount / pageSize)),
+          next: payload.next ?? null,
+          previous: payload.previous ?? null,
+        };
       })
       .addCase(fetchTemplates.rejected, (state, action) => {
         state.isLoading = false;

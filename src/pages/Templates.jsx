@@ -31,6 +31,8 @@ import {
   Pencil,
   MessageSquare,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Minus,
   Image,
   Film,
@@ -1109,6 +1111,7 @@ const EditTemplateModal = ({ template, onClose }) => {
 
   useEffect(() => {
     if (updateSuccess) {
+      dispatch(fetchTemplates());
       dispatch(clearUpdateSuccess());
       onClose();
     }
@@ -1660,6 +1663,15 @@ const Templates = () => {
 
   const {
     list,
+    count,
+    pagination = {
+      count: 0,
+      page: 1,
+      pageSize: 20,
+      totalPages: 1,
+      next: null,
+      previous: null,
+    },
     isLoading,
     isDeletingId,
     isSyncingId,
@@ -1682,26 +1694,29 @@ const Templates = () => {
   const [analyticsTemplate, setAnalyticsTemplate] = useState(null);
   const [activeFilter, setActiveFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   useEffect(() => {
-    dispatch(fetchTemplates());
-  }, [dispatch]);
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
-  const statusFiltered =
-    activeFilter === "ALL"
-      ? list
-      : list.filter((t) => t.status === activeFilter);
+  useEffect(() => {
+    dispatch(
+      fetchTemplates({
+        page,
+        pageSize,
+        status: activeFilter === "ALL" ? "" : activeFilter,
+        search: debouncedSearch,
+      })
+    );
+  }, [dispatch, page, pageSize, activeFilter, debouncedSearch]);
 
-  const filtered = search.trim()
-    ? statusFiltered.filter((t) => {
-      const q = search.toLowerCase();
-      return (
-        (t.name || "").toLowerCase().includes(q) ||
-        (t.body_text || "").toLowerCase().includes(q) ||
-        (t.category || "").toLowerCase().includes(q)
-      );
-    })
-    : statusFiltered;
+  const filtered = list;
 
   return (
     <div className="min-h-screen w-full bg-[#FAFAFC] p-5 sm:p-6 lg:p-7 space-y-5 font-sans text-[#172033]">
@@ -1725,7 +1740,10 @@ const Templates = () => {
               return (
                 <button
                   key={tab.key}
-                  onClick={() => setActiveFilter(tab.key)}
+                  onClick={() => {
+                    setActiveFilter(tab.key);
+                    setPage(1);
+                  }}
                   className={`h-full flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${active
                       ? "bg-[#165DFF] text-white shadow-xs shadow-blue-500/20"
                       : "text-[#64748B] hover:text-[#172033] hover:bg-slate-50"
@@ -1828,12 +1846,18 @@ const Templates = () => {
               type="text"
               placeholder="Search template name or body..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               className="w-full pl-8 pr-7 py-2 text-xs bg-slate-50/80 focus:bg-white rounded-xl border border-[#E5E7EB] focus:border-[#165DFF] focus:ring-2 focus:ring-[#165DFF]/10 text-[#172033] placeholder:text-[#94A3B8] outline-none transition-all"
             />
             {search && (
               <button
-                onClick={() => setSearch("")}
+                onClick={() => {
+                  setSearch("");
+                  setPage(1);
+                }}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#172033] cursor-pointer"
               >
                 <X size={13} />
@@ -1844,7 +1868,7 @@ const Templates = () => {
           <div className="flex items-center gap-2 text-xs text-[#64748B]">
             <span className="font-semibold text-[#172033]">Templates</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-[#165DFF] border border-blue-100 tabular-nums">
-              {filtered.length}
+              {pagination?.count ?? count ?? filtered.length}
             </span>
           </div>
         </div>
@@ -1897,7 +1921,7 @@ const Templates = () => {
                   <TableRow
                     key={t.id}
                     template={t}
-                    idx={i}
+                    idx={(page - 1) * pageSize + i}
                     onPreview={setPreviewTemplate}
                     onEdit={setEditTemplate}
                     onAnalytics={setAnalyticsTemplate}
@@ -1909,6 +1933,85 @@ const Templates = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {/* ── PAGINATION ── */}
+        {((pagination?.count ?? count ?? filtered.length) > 0) && (
+          <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <p className="text-xs text-[#64748B]">
+                Showing{" "}
+                <span className="font-semibold text-[#172033]">
+                  {Math.min(
+                    (page - 1) * pageSize + 1,
+                    pagination?.count ?? count ?? filtered.length
+                  )}
+                </span>{" "}
+                -{" "}
+                <span className="font-semibold text-[#172033]">
+                  {Math.min(
+                    page * pageSize,
+                    pagination?.count ?? count ?? filtered.length
+                  )}
+                </span>{" "}
+                of{" "}
+                <span className="font-semibold text-[#172033]">
+                  {pagination?.count ?? count ?? filtered.length}
+                </span>
+              </p>
+
+              <div className="flex items-center gap-1.5 text-xs text-[#64748B]">
+                <span className="text-[11px]">Rows:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-[#172033] font-medium outline-none focus:border-[#165DFF] cursor-pointer"
+                >
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </div>
+            </div>
+
+            {(pagination?.totalPages > 1 ||
+              (pagination?.count ?? count ?? filtered.length) > pageSize) && (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page <= 1 || isLoading}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-medium text-[#172033] hover:border-[#165DFF]/40 hover:text-[#165DFF] disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+                >
+                  <ChevronLeft size={14} />
+                  Previous
+                </button>
+
+                <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-[#172033]">
+                  {page} /{" "}
+                  {pagination?.totalPages ||
+                    Math.ceil((pagination?.count || 1) / pageSize)}
+                </div>
+
+                <button
+                  onClick={() => setPage((p) => p + 1)}
+                  disabled={
+                    page >=
+                      (pagination?.totalPages ||
+                        Math.ceil((pagination?.count || 1) / pageSize)) ||
+                    isLoading
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-medium text-[#172033] hover:border-[#165DFF]/40 hover:text-[#165DFF] disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+                >
+                  Next
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

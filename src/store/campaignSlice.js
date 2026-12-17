@@ -27,7 +27,7 @@ export const fetchApprovedTemplates = createAsyncThunk(
     if (!token) return rejectWithValue("No auth token");
 
     try {
-      const resp = await fetch(`${API_BASE_URL}/api/templates/?status=APPROVED`, {
+      const resp = await fetch(`${API_BASE_URL}/api/templates/?status=APPROVED&page_size=100`, {
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
