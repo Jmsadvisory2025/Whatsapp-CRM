@@ -442,21 +442,9 @@ const JaivikPortal = () => {
         status = "invalid";
         reason = "Missing phone";
         invalidCount++;
-      } else if (/^\d+(\.\d+)?[eE][+-]?\d+$/.test(rawPhone)) {
-        status = "invalid";
-        reason = "Scientific notation (fix in Excel)";
-        invalidCount++;
       } else if (/[a-zA-Z]/.test(rawPhone)) {
         status = "invalid";
         reason = "Contains letters";
-        invalidCount++;
-      } else if (!/^[+\d\s\-()]+$/.test(rawPhone)) {
-        status = "invalid";
-        reason = "Invalid characters";
-        invalidCount++;
-      } else if (digits.startsWith("0")) {
-        status = "invalid";
-        reason = "Starts with 0 (remove leading 0)";
         invalidCount++;
       } else if (digits.length < 10 || digits.length > 15) {
         status = "invalid";
@@ -473,13 +461,6 @@ const JaivikPortal = () => {
       } else if (digits.length === 12 && digits.startsWith("91") && !/^91[6-9]\d{9}$/.test(digits)) {
         status = "invalid";
         reason = "Invalid Indian mobile number";
-        invalidCount++;
-      } else if (
-        (digits.length === 10 && /^(\d)\1{9}$/.test(digits)) ||
-        (digits.length === 12 && digits.startsWith("91") && /^(\d)\1{9}$/.test(digits.slice(2)))
-      ) {
-        status = "invalid";
-        reason = "Invalid repeated digits";
         invalidCount++;
       } else {
         const normalized = digits.length === 10 ? `91${digits}` : digits;
