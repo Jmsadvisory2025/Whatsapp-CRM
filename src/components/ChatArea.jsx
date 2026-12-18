@@ -97,6 +97,7 @@ const isUrl = (str) => {
 const isImageUrl = (url) => {
   if (!url) return false;
   if (/\.(mp4|mov|webm|ogg|avi|wmv|mkv)(\?.*)?$/i.test(url)) return false;
+  if (/\.(mp3|wav|m4a|aac|amr)(\?.*)?$/i.test(url)) return false;
   if (/\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv)(\?.*)?$/i.test(url)) return false;
   return (
     /\.(jpg|jpeg|png|gif|webp|jfif|bmp|svg)(\?.*)?$/i.test(url) ||
@@ -443,56 +444,72 @@ const MessageContent = ({ text, isBot, rawRow }) => {
     }
   }
 
-  // Strip prefixes like [IMAGE] or [DOCUMENT] to extract the clean URL
-  const prefixMatch = trimmed.match(/^\[(IMAGE|DOCUMENT|VIDEO|AUDIO|STICKER)\]\s+(https?:\/\/\S+)/i);
+  // Strip prefixes like [IMAGE] or [DOCUMENT] to extract the clean URL and optional caption
+  let mediaCaption = "";
+  const prefixMatch = trimmed.match(/^\[(IMAGE|DOCUMENT|VIDEO|AUDIO|STICKER)\]\s+(https?:\/\/\S+)(?:\s+([\s\S]+))?$/i);
   if (prefixMatch) {
     trimmed = prefixMatch[2];
+    mediaCaption = (prefixMatch[3] || "").trim();
   }
 
   // Image URL
   if (isUrl(trimmed) && isImageUrl(trimmed)) {
     return (
-      <a
-        href={trimmed}
-        target="_blank"
-        rel="noopener noreferrer"
-        download
-        className="block overflow-hidden rounded-xl relative group cursor-pointer"
-        title="Click to view or download"
-      >
-        <img
-          src={trimmed}
-          alt="media"
-          className="max-w-full rounded-xl object-cover transition-opacity group-hover:opacity-90"
-          style={{ maxHeight: "220px", minWidth: "160px" }}
-          onError={(e) => {
-            e.target.style.display = "none";
-            if (e.target.nextElementSibling) {
-              e.target.nextElementSibling.style.display = "flex";
-            }
-          }}
-        />
-        <div
-          className="hidden items-center gap-2 px-3 py-2 rounded-xl text-xs text-[#64748B]"
-          style={{ display: "none" }}
+      <div className="flex flex-col gap-1.5">
+        <a
+          href={trimmed}
+          target="_blank"
+          rel="noopener noreferrer"
+          download
+          className="block overflow-hidden rounded-xl relative group cursor-pointer"
+          title="Click to view or download"
         >
-          <ImageIcon size={14} />
-          <span>Image</span>
-        </div>
-      </a>
+          <img
+            src={trimmed}
+            alt="media"
+            className="max-w-full rounded-xl object-cover transition-opacity group-hover:opacity-90"
+            style={{ maxHeight: "220px", minWidth: "160px" }}
+            onError={(e) => {
+              e.target.style.display = "none";
+              if (e.target.nextElementSibling) {
+                e.target.nextElementSibling.style.display = "flex";
+              }
+            }}
+          />
+          <div
+            className="hidden items-center gap-2 px-3 py-2 rounded-xl text-xs text-[#64748B]"
+            style={{ display: "none" }}
+          >
+            <ImageIcon size={14} />
+            <span>Image</span>
+          </div>
+        </a>
+        {mediaCaption && (
+          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-xs sm:text-[13px] leading-relaxed text-[#172033]">
+            {mediaCaption}
+          </p>
+        )}
+      </div>
     );
   }
 
   // Video URL
   if (isUrl(trimmed) && isVideoUrl(trimmed)) {
     return (
-      <div className="rounded-xl overflow-hidden border border-slate-200 bg-black">
-        <video
-          src={trimmed}
-          controls
-          className="max-w-full rounded-xl"
-          style={{ maxHeight: "250px", minWidth: "200px" }}
-        />
+      <div className="flex flex-col gap-1.5">
+        <div className="rounded-xl overflow-hidden border border-slate-200 bg-black">
+          <video
+            src={trimmed}
+            controls
+            className="max-w-full rounded-xl"
+            style={{ maxHeight: "250px", minWidth: "200px" }}
+          />
+        </div>
+        {mediaCaption && (
+          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-xs sm:text-[13px] leading-relaxed text-[#172033]">
+            {mediaCaption}
+          </p>
+        )}
       </div>
     );
   }
@@ -500,13 +517,20 @@ const MessageContent = ({ text, isBot, rawRow }) => {
   // Audio URL
   if (isUrl(trimmed) && isAudioUrl(trimmed)) {
     return (
-      <div className="rounded-xl overflow-hidden border border-slate-200 bg-white p-2">
-        <audio
-          src={trimmed}
-          controls
-          className="max-w-[220px] md:max-w-[280px]"
-          style={{ height: "38px" }}
-        />
+      <div className="flex flex-col gap-1.5">
+        <div className="rounded-xl overflow-hidden border border-slate-200 bg-white p-2">
+          <audio
+            src={trimmed}
+            controls
+            className="max-w-[220px] md:max-w-[280px]"
+            style={{ height: "38px" }}
+          />
+        </div>
+        {mediaCaption && (
+          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-xs sm:text-[13px] leading-relaxed text-[#172033]">
+            {mediaCaption}
+          </p>
+        )}
       </div>
     );
   }
@@ -515,29 +539,34 @@ const MessageContent = ({ text, isBot, rawRow }) => {
   if (isUrl(trimmed) && isDocumentUrl(trimmed)) {
     const filename = trimmed.split("/").pop().split("?")[0] || "Document";
     return (
-      <a
-        href={trimmed}
-        target="_blank"
-        rel="noopener noreferrer"
-        download
-        className={`flex items-center gap-2.5 p-2.5 rounded-xl border transition-colors ${
-          isBot
+      <div className="flex flex-col gap-1.5">
+        <a
+          href={trimmed}
+          target="_blank"
+          rel="noopener noreferrer"
+          download
+          className={`flex items-center gap-2.5 p-2.5 rounded-xl border transition-colors ${isBot
             ? "bg-white/80 border-emerald-200 hover:bg-white"
             : "bg-slate-50 border-slate-200 hover:bg-slate-100"
-        }`}
-      >
-        <div
-          className={`p-2 rounded-lg ${
-            isBot ? "bg-emerald-100 text-emerald-700" : "bg-blue-50 text-[#165DFF]"
-          }`}
+            }`}
         >
-          <Paperclip size={16} />
-        </div>
-        <div className="flex flex-col flex-1 overflow-hidden">
-          <span className="text-xs font-semibold truncate text-[#172033]">{filename}</span>
-          <span className="text-[10px] text-[#64748B]">Document</span>
-        </div>
-      </a>
+          <div
+            className={`p-2 rounded-lg ${isBot ? "bg-emerald-100 text-emerald-700" : "bg-blue-50 text-[#165DFF]"
+              }`}
+          >
+            <Paperclip size={16} />
+          </div>
+          <div className="flex flex-col flex-1 overflow-hidden">
+            <span className="text-xs font-semibold truncate text-[#172033]">{filename}</span>
+            <span className="text-[10px] text-[#64748B]">Document</span>
+          </div>
+        </a>
+        {mediaCaption && (
+          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-xs sm:text-[13px] leading-relaxed text-[#172033]">
+            {mediaCaption}
+          </p>
+        )}
+      </div>
     );
   }
 
@@ -588,13 +617,13 @@ const MessageContent = ({ text, isBot, rawRow }) => {
   }
 
   // Text with inline URL detection
-  const parts = trimmed.split(/(https?:\/\/\S+)/g);
+  const parts = trimmed.split(/((?:\[IMAGE\]\s+)?https?:\/\/\S+)/gi);
 
   const formatText = (t) => {
     if (!t) return "";
     let formatted = t
       .replace(/\*([^\*]+?)\*/g, "<strong>$1</strong>")
-      .replace(/_([^_]+?)_/g, "<em>$1</em>")
+      .replace(/(^|\s)_([^_\n]+?)_(?=$|\s|[.,!?])/g, "$1<em>$2</em>")
       .replace(/~([^~]+?)~/g, "<del>$1</del>")
       .replace(/```([\s\S]*?)```/g, "<code>$1</code>");
     return <span dangerouslySetInnerHTML={{ __html: formatted }} />;
@@ -602,23 +631,58 @@ const MessageContent = ({ text, isBot, rawRow }) => {
 
   if (parts.length > 1) {
     return (
-      <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-xs sm:text-[13px] leading-relaxed text-[#172033]">
-        {parts.map((part, i) =>
-          /^https?:\/\//.test(part) ? (
-            <a
-              key={i}
-              href={part}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline underline-offset-2 text-[#165DFF] font-medium break-all [overflow-wrap:anywhere]"
-            >
-              {part}
-            </a>
-          ) : (
-            <span key={i}>{formatText(part)}</span>
-          )
-        )}
-      </p>
+      <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-xs sm:text-[13px] leading-relaxed text-[#172033]">
+        {parts.map((part, i) => {
+          const urlMatch = part.match(/^(?:\[IMAGE\]\s+)?(https?:\/\/\S+)$/i);
+          if (urlMatch) {
+            const url = urlMatch[1];
+            if (isImageUrl(url)) {
+              return (
+                <a
+                  key={i}
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block my-1.5 overflow-hidden rounded-xl relative group cursor-pointer"
+                  title="Click to view or download"
+                >
+                  <img
+                    src={url}
+                    alt="media"
+                    className="max-w-full rounded-xl object-cover transition-opacity group-hover:opacity-90"
+                    style={{ maxHeight: "220px", minWidth: "160px" }}
+                    onError={(e) => {
+                      e.target.style.display = "none";
+                      if (e.target.nextElementSibling) {
+                        e.target.nextElementSibling.style.display = "flex";
+                      }
+                    }}
+                  />
+                  <div
+                    className="hidden items-center gap-2 px-3 py-2 rounded-xl text-xs text-[#64748B]"
+                    style={{ display: "none" }}
+                  >
+                    <ImageIcon size={14} />
+                    <span>Image</span>
+                  </div>
+                </a>
+              );
+            }
+            return (
+              <a
+                key={i}
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 text-[#165DFF] font-medium break-all [overflow-wrap:anywhere]"
+              >
+                {url}
+              </a>
+            );
+          }
+          return <span key={i}>{formatText(part)}</span>;
+        })}
+      </div>
     );
   }
 
