@@ -97,13 +97,14 @@ export const uploadJaivikCsv = async (csvFile) => {
 /**
  * 3. Campaign Run API
  * POST /jaivik-campaign/
- * Synchronous API: disable timeout for large CSVs (100+ contacts)
+ * Returns 202 Accepted immediately with:
+ * { success: true, campaign_run_id, queued_count, batches_queued, status: "queued" }
  */
 export const runJaivikCampaign = async (formData) => {
   const response = await axios.post(
     `${API_BASE_URL}jaivik-campaign/`,
     formData,
-    { headers: getAuthHeaders(), timeout: 0 }
+    { headers: getAuthHeaders() }
   );
   return response.data;
 };

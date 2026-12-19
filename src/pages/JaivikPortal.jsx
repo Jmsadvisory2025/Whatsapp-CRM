@@ -2578,7 +2578,12 @@ const JaivikPortal = () => {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
                               <CheckCircle2 size={16} />
-                              Sent successfully to {campaignResult.sent_count ?? 0} contacts
+                              {campaignResult.message
+                                ? campaignResult.message
+                                : campaignResult.status === "queued" ||
+                                    campaignResult.queued_count !== undefined
+                                  ? `Campaign launched! Messages are being sent to ${campaignResult.queued_count ?? 0} contacts in the background.`
+                                  : `Sent successfully to ${campaignResult.sent_count ?? 0} contacts`}
                             </span>
                             {campaignResult.campaign_run_id && (
                               <div className="flex items-center gap-1.5">

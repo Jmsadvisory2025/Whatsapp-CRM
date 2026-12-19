@@ -4,8 +4,11 @@ import { useSearchParams } from "react-router-dom";
 import {
   fetchApprovedTemplates,
   fetchCampaigns,
+  fetchCampaignStatus,
   sendCampaign,
+  stopCampaign,
   clearSendResult,
+  clearStopError,
   setCampaignStats,
   clearCampaignStats,
 } from "../store/campaignSlice";
@@ -29,6 +32,9 @@ import {
   Sparkles,
   Users,
   Clock3,
+  Calendar,
+  StopCircle,
+  RotateCcw,
   Image,
   Film,
   Download,
@@ -157,6 +163,55 @@ function statusBadge(status) {
   );
 }
 
+const MAX_CAMPAIGN_RECIPIENTS = 10000;
+const MIN_SCHEDULE_LEAD_MINUTES = 2;
+const MAX_SCHEDULE_DAYS = 7;
+
+function toLocalDatetimeInputValue(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate()
+  )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function toIsoWithTimezone(localDatetimeStr) {
+  if (!localDatetimeStr) return "";
+  const date = new Date(localDatetimeStr);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  const tzOffsetMin = -date.getTimezoneOffset();
+  const sign = tzOffsetMin >= 0 ? "+" : "-";
+  const absMin = Math.abs(tzOffsetMin);
+  const tzHours = pad(Math.floor(absMin / 60));
+  const tzMins = pad(absMin % 60);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate()
+  )}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(
+    date.getSeconds()
+  )}${sign}${tzHours}:${tzMins}`;
+}
+
+function validateScheduleInput(localDatetimeStr) {
+  if (!localDatetimeStr) {
+    return "Please select a schedule date and time.";
+  }
+  const chosen = new Date(localDatetimeStr);
+  if (Number.isNaN(chosen.getTime())) {
+    return "Invalid date/time format.";
+  }
+  const now = Date.now();
+  const minTime = now + MIN_SCHEDULE_LEAD_MINUTES * 60 * 1000;
+  const maxTime = now + MAX_SCHEDULE_DAYS * 24 * 60 * 60 * 1000;
+
+  if (chosen.getTime() < minTime) {
+    return `Schedule time must be at least ${MIN_SCHEDULE_LEAD_MINUTES} minutes in the future.`;
+  }
+  if (chosen.getTime() > maxTime) {
+    return `Schedule time cannot be more than ${MAX_SCHEDULE_DAYS} days from now.`;
+  }
+  return null;
+}
+
 function campaignStatusBadge(status) {
   const map = {
     completed: {
@@ -165,7 +220,7 @@ function campaignStatusBadge(status) {
     },
     running: {
       cls: "bg-sky-50 text-[#0EA5E9] border-sky-200/80",
-      dot: "bg-[#0EA5E9]",
+      dot: "bg-[#0EA5E9] animate-pulse",
     },
     failed: {
       cls: "bg-red-50 text-red-700 border-red-200/80",
@@ -173,7 +228,23 @@ function campaignStatusBadge(status) {
     },
     queued: {
       cls: "bg-amber-50 text-amber-700 border-amber-200/80",
-      dot: "bg-amber-500",
+      dot: "bg-amber-500 animate-pulse",
+    },
+    scheduled: {
+      cls: "bg-indigo-50 text-indigo-700 border-indigo-200/80",
+      dot: "bg-indigo-500",
+    },
+    stopped: {
+      cls: "bg-slate-100 text-slate-700 border-slate-300",
+      dot: "bg-slate-500",
+    },
+    cancelled: {
+      cls: "bg-slate-100 text-slate-700 border-slate-300",
+      dot: "bg-slate-500",
+    },
+    paused: {
+      cls: "bg-orange-50 text-orange-700 border-orange-200/80",
+      dot: "bg-orange-500",
     },
   };
 
@@ -392,8 +463,11 @@ const Campaign = () => {
     isFetchingTemplates,
     isSending,
     isFetchingCampaigns,
+    stoppingCampaignIds = {},
     sendSuccess,
     sendError,
+    sendErrorStatus,
+    stopError,
   } = useSelector((s) => s.campaign);
 
   const token = useSelector((s) => s.auth?.accessToken);
@@ -421,8 +495,12 @@ const Campaign = () => {
   const [rawCSVError, setRawCSVError] = useState(null);
   const [templateVars, setTemplateVars] = useState({});
   const [templateSearch, setTemplateSearch] = useState("");
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState("");
+  const [scheduleError, setScheduleError] = useState(null);
 
   const topRef = useRef(null);
+  const lastPayloadRef = useRef(null);
   const fileInputRef = useRef();
   const mediaInputRef = useRef();
   const [mediaFile, setMediaFile] = useState(null);
@@ -760,12 +838,79 @@ const Campaign = () => {
     }
   }, [dispatch, tab, historyPage, historyPageSize, historySearch]);
 
+  // Poll active launched campaign every 4s while status is queued or running
+  useEffect(() => {
+    const activeId = sendSuccess?.id;
+    const activeStatus = String(sendSuccess?.status || "").toLowerCase();
+    if (!activeId || !["queued", "running"].includes(activeStatus)) {
+      return;
+    }
+
+    const poll = async () => {
+      try {
+        const resultAction = await dispatch(fetchCampaignStatus(activeId));
+        if (fetchCampaignStatus.fulfilled.match(resultAction)) {
+          const data = resultAction.payload;
+          const recipients = Array.isArray(data?.recipients) ? data.recipients : [];
+          const stats = computeRecipientStats(data, recipients);
+          dispatch(
+            setCampaignStats({
+              id: activeId,
+              stats: { ...stats, recipients, loaded: true, loading: false },
+            })
+          );
+        }
+      } catch {
+        // Ignore transient polling errors
+      }
+    };
+
+    const intervalId = setInterval(poll, 4000);
+    return () => clearInterval(intervalId);
+  }, [sendSuccess?.id, sendSuccess?.status, dispatch]);
+
+  // Poll queued/running campaigns in History tab every 4s
+  useEffect(() => {
+    if (tab !== "history" || !Array.isArray(campaigns)) return;
+    const activeCampaigns = campaigns.filter((c) =>
+      ["queued", "running"].includes(String(c?.status || "").toLowerCase())
+    );
+    if (activeCampaigns.length === 0) return;
+
+    const pollHistoryActive = async () => {
+      for (const c of activeCampaigns) {
+        try {
+          const resultAction = await dispatch(fetchCampaignStatus(c.id));
+          if (fetchCampaignStatus.fulfilled.match(resultAction)) {
+            const data = resultAction.payload;
+            const recipients = Array.isArray(data?.recipients) ? data.recipients : [];
+            const stats = computeRecipientStats({ ...c, ...data }, recipients);
+            dispatch(
+              setCampaignStats({
+                id: c.id,
+                stats: { ...stats, recipients, loaded: true, loading: false },
+              })
+            );
+          }
+        } catch {
+          // Ignore transient polling errors
+        }
+      }
+    };
+
+    const intervalId = setInterval(pollHistoryActive, 4000);
+    return () => clearInterval(intervalId);
+  }, [tab, campaigns, dispatch]);
+
+  const lastClearedSuccessIdRef = useRef(null);
+
   useEffect(() => {
     if (sendSuccess || sendError) {
       topRef.current?.scrollIntoView({ behavior: "smooth" });
     }
 
-    if (sendSuccess) {
+    if (sendSuccess && lastClearedSuccessIdRef.current !== sendSuccess.id) {
+      lastClearedSuccessIdRef.current = sendSuccess.id;
       setCampaignName("");
       setSelectedTemplateId(null);
       setPhoneNumbers([]);
@@ -778,16 +923,13 @@ const Campaign = () => {
       setTemplateSearch("");
       setMediaFile(null);
       setMediaError(null);
+      setScheduleEnabled(false);
+      setScheduledAt("");
+      setScheduleError(null);
       if (mediaInputRef.current) mediaInputRef.current.value = "";
       setCurrentStep(1);
-
-      const t = setTimeout(() => {
-        dispatch(clearSendResult());
-      }, 5000);
-
-      return () => clearTimeout(t);
     }
-  }, [sendSuccess, sendError, dispatch]);
+  }, [sendSuccess, sendError]);
 
   const selectedTemplate = approvedTemplates.find(
     (t) => t.id === selectedTemplateId
@@ -860,10 +1002,15 @@ const Campaign = () => {
   }, [campaigns, historySearch]);
 
   const canProceedToStep2 = Boolean(
-    campaignName.trim() && phoneNumbers.length > 0
+    campaignName.trim() &&
+      phoneNumbers.length > 0 &&
+      phoneNumbers.length <= MAX_CAMPAIGN_RECIPIENTS
   );
   const canProceedToStep3 = Boolean(canProceedToStep2 && selectedTemplateId);
-  const canSend = canProceedToStep3 && !isSending;
+  const canSend =
+    canProceedToStep3 &&
+    !isSending &&
+    (!scheduleEnabled || (Boolean(scheduledAt) && !scheduleError));
 
   const renderMediaPreviewBlock = () => {
     if (
@@ -997,6 +1144,16 @@ const Campaign = () => {
         setColumnMapping({});
         setFileName(null);
         setCsvStats({ duplicates: 0, invalid: 0 });
+      } else if (parsedStats.valid.length > MAX_CAMPAIGN_RECIPIENTS) {
+        setRawCSVError(
+          `Maximum ${MAX_CAMPAIGN_RECIPIENTS.toLocaleString()} phone numbers allowed per campaign (found ${parsedStats.valid.length.toLocaleString()}). Please split your CSV into smaller batches.`
+        );
+        setPhoneNumbers([]);
+        setCsvContacts([]);
+        setCsvHeaders([]);
+        setColumnMapping({});
+        setFileName(null);
+        setCsvStats({ duplicates: 0, invalid: 0 });
       } else {
         setPhoneNumbers(parsedStats.valid);
         setCsvContacts(parsedStats.contacts || []);
@@ -1049,6 +1206,24 @@ const Campaign = () => {
   const handleSend = () => {
     if (!canSend) return;
 
+    if (phoneNumbers.length > MAX_CAMPAIGN_RECIPIENTS) {
+      setRawCSVError(
+        `Maximum ${MAX_CAMPAIGN_RECIPIENTS.toLocaleString()} phone numbers allowed per campaign.`
+      );
+      return;
+    }
+
+    let formattedScheduledAt = "";
+    if (scheduleEnabled) {
+      const validationErr = validateScheduleInput(scheduledAt);
+      if (validationErr) {
+        setScheduleError(validationErr);
+        return;
+      }
+      setScheduleError(null);
+      formattedScheduledAt = toIsoWithTimezone(scheduledAt);
+    }
+
     const defaultVariables = {};
 
     templateVarKeys.forEach((k) => {
@@ -1099,6 +1274,9 @@ const Campaign = () => {
       payload.append("phone_numbers", JSON.stringify(packagedRecipients));
       payload.append("variables", JSON.stringify(defaultVariables));
       payload.append("media_file", mediaFile);
+      if (formattedScheduledAt) {
+        payload.append("scheduled_at", formattedScheduledAt);
+      }
     } else {
       payload = {
         name: campaignName.trim(),
@@ -1109,9 +1287,23 @@ const Campaign = () => {
             ? defaultVariables
             : undefined,
       };
+      if (formattedScheduledAt) {
+        payload.scheduled_at = formattedScheduledAt;
+      }
     }
 
+    lastPayloadRef.current = payload;
     dispatch(sendCampaign(payload));
+  };
+
+  const handleRetrySend = () => {
+    if (isSending || !lastPayloadRef.current) return;
+    dispatch(sendCampaign(lastPayloadRef.current));
+  };
+
+  const handleStopCampaign = (campaignObj) => {
+    if (!campaignObj?.id || stoppingCampaignIds[campaignObj.id]) return;
+    dispatch(stopCampaign({ id: campaignObj.id, status: "stopped" }));
   };
 
   const handleReset = () => {
@@ -1127,6 +1319,9 @@ const Campaign = () => {
     setTemplateSearch("");
     setMediaFile(null);
     setMediaError(null);
+    setScheduleEnabled(false);
+    setScheduledAt("");
+    setScheduleError(null);
     if (mediaInputRef.current) mediaInputRef.current.value = "";
     setCurrentStep(1);
 
@@ -1185,60 +1380,170 @@ const Campaign = () => {
         </div>
       </div>
 
-      {/* ── SUCCESS BANNER ── */}
-      {sendSuccess && (
-        <div className="shrink-0 bg-emerald-50 border border-emerald-200/80 rounded-2xl p-3.5 flex items-start gap-3">
-          <CheckCircle2
-            size={18}
-            className="text-emerald-600 mt-0.5 shrink-0"
-          />
+      {/* ── SUCCESS BANNER (202 Accepted + Live Polling Progress) ── */}
+      {sendSuccess && (() => {
+        const st = String(sendSuccess.status || "queued").toLowerCase();
+        const isStoppable = ["scheduled", "queued", "running"].includes(st);
+        const isPolling = ["queued", "running"].includes(st);
+        const isScheduled = st === "scheduled" || Boolean(sendSuccess.scheduled_at);
+        const headingText =
+          st === "completed"
+            ? `Campaign "${sendSuccess.name || "Broadcast"}" completed!`
+            : st === "stopped" || st === "cancelled"
+              ? `Campaign "${sendSuccess.name || "Broadcast"}" ${st}.`
+              : st === "failed"
+                ? `Campaign "${sendSuccess.name || "Broadcast"}" failed.`
+                : isScheduled && st === "scheduled"
+                  ? `Campaign "${sendSuccess.name || "Broadcast"}" scheduled!`
+                  : st === "running"
+                    ? `Campaign "${sendSuccess.name || "Broadcast"}" is running...`
+                    : `Campaign "${sendSuccess.name || "Broadcast"}" launched!`;
 
-          <div className="flex-1">
-            <p className="text-xs font-bold text-emerald-800">
-              Campaign "{sendSuccess.name || campaignName}" completed!
-            </p>
+        return (
+          <div className="shrink-0 bg-emerald-50 border border-emerald-200/80 rounded-2xl p-3.5 flex items-start gap-3">
+            {isPolling ? (
+              <Loader2
+                size={18}
+                className="text-emerald-600 mt-0.5 shrink-0 animate-spin"
+              />
+            ) : (
+              <CheckCircle2
+                size={18}
+                className="text-emerald-600 mt-0.5 shrink-0"
+              />
+            )}
 
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-              <span className="bg-white border border-emerald-200 text-emerald-800 px-2.5 py-0.5 rounded-md">
-                Total: {sendSuccess.total_count ?? 0}
-              </span>
-              <span className="bg-emerald-100/80 text-emerald-800 px-2.5 py-0.5 rounded-md">
-                Sent: {sendSuccess.sent_count ?? 0}
-              </span>
-              <span className="bg-red-100/80 text-red-700 px-2.5 py-0.5 rounded-md">
-                Failed: {sendSuccess.failed_count ?? 0}
-              </span>
-              {sendSuccess.invalid_numbers_skipped > 0 && (
-                <span className="bg-amber-100/80 text-amber-800 px-2.5 py-0.5 rounded-md">
-                  Invalid: {sendSuccess.invalid_numbers_skipped}
-                </span>
+            <div className="flex-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs font-bold text-emerald-800">
+                  {headingText}
+                </p>
+                {campaignStatusBadge(sendSuccess.status || "queued")}
+              </div>
+
+              {sendSuccess.message && (
+                <p className="text-[11px] text-emerald-700/90 mt-1">
+                  {sendSuccess.message}
+                </p>
               )}
+
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                <span className="bg-white border border-emerald-200 text-emerald-800 px-2.5 py-0.5 rounded-md tabular-nums">
+                  Total: {sendSuccess.total_count ?? 0}
+                </span>
+                {typeof sendSuccess.batches_queued === "number" && (
+                  <span className="bg-white border border-emerald-200 text-emerald-800 px-2.5 py-0.5 rounded-md tabular-nums">
+                    Batches: {sendSuccess.batches_queued}
+                  </span>
+                )}
+                {typeof sendSuccess.sent_count === "number" && (
+                  <span className="bg-emerald-100/80 text-emerald-800 px-2.5 py-0.5 rounded-md tabular-nums">
+                    Sent: {sendSuccess.sent_count}
+                  </span>
+                )}
+                {typeof sendSuccess.failed_count === "number" && (
+                  <span className="bg-red-100/80 text-red-700 px-2.5 py-0.5 rounded-md tabular-nums">
+                    Failed: {sendSuccess.failed_count}
+                  </span>
+                )}
+                {sendSuccess.invalid_numbers_skipped > 0 && (
+                  <span className="bg-amber-100/80 text-amber-800 px-2.5 py-0.5 rounded-md tabular-nums">
+                    Invalid Skipped: {sendSuccess.invalid_numbers_skipped}
+                  </span>
+                )}
+                {sendSuccess.scheduled_at && (
+                  <span className="bg-indigo-50 border border-indigo-200 text-indigo-700 px-2.5 py-0.5 rounded-md">
+                    Scheduled:{" "}
+                    {new Date(sendSuccess.scheduled_at).toLocaleString("en-IN")}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {isStoppable && sendSuccess.id && (
+                <button
+                  type="button"
+                  onClick={() => handleStopCampaign(sendSuccess)}
+                  disabled={Boolean(stoppingCampaignIds[sendSuccess.id])}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] font-semibold text-red-700 transition cursor-pointer disabled:opacity-50"
+                >
+                  {stoppingCampaignIds[sendSuccess.id] ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <StopCircle size={12} />
+                  )}
+                  <span>{st === "scheduled" ? "Cancel" : "Stop"}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => dispatch(clearSendResult())}
+                className="text-emerald-600 hover:text-emerald-800 cursor-pointer"
+                title="Dismiss"
+              >
+                <X size={15} />
+              </button>
             </div>
           </div>
-
-          <button
-            onClick={() => dispatch(clearSendResult())}
-            className="text-emerald-600 hover:text-emerald-800 cursor-pointer"
-          >
-            <X size={15} />
-          </button>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ── ERROR BANNER ── */}
       {sendError && (
-        <div className="shrink-0 bg-red-50 border border-red-100 rounded-2xl p-3.5 flex items-start gap-3">
+        <div className="shrink-0 bg-red-50 border border-red-200/80 rounded-2xl p-3.5 flex items-start gap-3">
           <AlertCircle size={16} className="text-red-500 mt-0.5 shrink-0" />
 
-          <div className="flex-1">
+          <div className="flex-1 min-w-0">
             <p className="text-xs font-bold text-red-700">
-              Failed to send campaign
+              Failed to launch campaign
+              {sendErrorStatus ? ` (HTTP ${sendErrorStatus})` : ""}
             </p>
-            <p className="text-xs text-red-600 mt-0.5">{sendError}</p>
+            <p className="text-xs text-red-600 mt-0.5 break-words">
+              {sendError}
+            </p>
           </div>
 
+          <div className="flex items-center gap-2 shrink-0">
+            {sendErrorStatus >= 500 && lastPayloadRef.current && (
+              <button
+                type="button"
+                onClick={handleRetrySend}
+                disabled={isSending}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw size={12} />
+                <span>Retry</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => dispatch(clearSendResult())}
+              className="text-red-400 hover:text-red-600 cursor-pointer"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── STOP CAMPAIGN ERROR BANNER ── */}
+      {stopError && (
+        <div className="shrink-0 bg-red-50 border border-red-200/80 rounded-2xl p-3.5 flex items-start gap-3">
+          <AlertCircle size={16} className="text-red-500 mt-0.5 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-bold text-red-700">
+              Could not stop campaign
+            </p>
+            <p className="text-xs text-red-600 mt-0.5 break-words">
+              {stopError}
+            </p>
+          </div>
           <button
-            onClick={() => dispatch(clearSendResult())}
+            type="button"
+            onClick={() => dispatch(clearStopError())}
             className="text-red-400 hover:text-red-600 cursor-pointer"
           >
             <X size={15} />
@@ -2173,6 +2478,77 @@ const Campaign = () => {
                         </span>
                       </div>
                     </div>
+                    {/* OPTIONAL SCHEDULING */}
+                    <div className="mt-4 bg-[#FAFAFC] border border-slate-300 rounded-xl p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Calendar size={14} className="text-[#165DFF]" />
+                          <span className="text-xs font-bold text-[#172033]">
+                            Schedule for Later (Optional)
+                          </span>
+                        </div>
+                        <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={scheduleEnabled}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setScheduleEnabled(checked);
+                              setScheduleError(null);
+                              if (checked && !scheduledAt) {
+                                const defaultDate = new Date(
+                                  Date.now() + 10 * 60 * 1000
+                                );
+                                setScheduledAt(
+                                  toLocalDatetimeInputValue(defaultDate)
+                                );
+                              }
+                            }}
+                            className="w-4 h-4 rounded border-slate-300 text-[#165DFF] focus:ring-[#165DFF] cursor-pointer"
+                          />
+                          <span className="text-[11px] font-semibold text-[#64748B]">
+                            {scheduleEnabled ? "Scheduled" : "Send Now"}
+                          </span>
+                        </label>
+                      </div>
+
+                      {scheduleEnabled && (
+                        <div className="space-y-1.5 pt-1">
+                          <input
+                            type="datetime-local"
+                            value={scheduledAt}
+                            min={toLocalDatetimeInputValue(
+                              new Date(
+                                Date.now() +
+                                  MIN_SCHEDULE_LEAD_MINUTES * 60 * 1000
+                              )
+                            )}
+                            max={toLocalDatetimeInputValue(
+                              new Date(
+                                Date.now() +
+                                  MAX_SCHEDULE_DAYS * 24 * 60 * 60 * 1000
+                              )
+                            )}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setScheduledAt(val);
+                              setScheduleError(validateScheduleInput(val));
+                            }}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-[#172033] focus:outline-none focus:border-[#165DFF] focus:ring-2 focus:ring-[#165DFF]/10"
+                          />
+                          <p className="text-[10px] text-[#64748B]">
+                            Must be at least {MIN_SCHEDULE_LEAD_MINUTES} minutes
+                            in the future and within {MAX_SCHEDULE_DAYS} days.
+                          </p>
+                          {scheduleError && (
+                            <p className="text-[11px] font-medium text-red-600 flex items-center gap-1">
+                              <AlertCircle size={12} />
+                              {scheduleError}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div className="mt-4 p-3.5 rounded-xl bg-blue-50/60 border border-blue-100 text-xs text-[#172033] flex items-start gap-2.5">
@@ -2181,7 +2557,7 @@ const Campaign = () => {
                       className="text-[#165DFF] shrink-0 mt-0.5"
                     />
                     <div className="leading-relaxed text-[#64748B]">
-                      Ready to broadcast{" "}
+                      Ready to {scheduleEnabled ? "schedule" : "broadcast"}{" "}
                       <strong className="text-[#172033]">
                         {selectedTemplate?.name}
                       </strong>{" "}
@@ -2189,8 +2565,11 @@ const Campaign = () => {
                       <strong className="text-[#165DFF]">
                         {phoneNumbers.length.toLocaleString()} contacts
                       </strong>
-                      . Click <strong className="text-[#172033]">Send Campaign</strong>{" "}
-                      to launch immediately.
+                      . Click{" "}
+                      <strong className="text-[#172033]">
+                        {scheduleEnabled ? "Schedule Campaign" : "Send Campaign"}
+                      </strong>{" "}
+                      to {scheduleEnabled ? "queue it for the selected time" : "launch immediately"}.
                     </div>
                   </div>
                 </div>
@@ -2264,13 +2643,19 @@ const Campaign = () => {
                   {isSending ? (
                     <>
                       <Loader2 size={14} className="animate-spin" />
-                      Sending Broadcast...
+                      {scheduleEnabled
+                        ? "Scheduling Campaign..."
+                        : "Launching Campaign..."}
                     </>
                   ) : (
                     <>
-                      <Send size={14} />
-                      Send Campaign ({phoneNumbers.length.toLocaleString()}{" "}
-                      Contacts)
+                      {scheduleEnabled ? (
+                        <Calendar size={14} />
+                      ) : (
+                        <Send size={14} />
+                      )}
+                      {scheduleEnabled ? "Schedule Campaign" : "Send Campaign"} (
+                      {phoneNumbers.length.toLocaleString()} Contacts)
                     </>
                   )}
                 </button>
@@ -2513,25 +2898,59 @@ const Campaign = () => {
                             : "—"}
                         </td>
 
-                        {/* Export Report */}
+                        {/* Export Report & Stop / Cancel */}
                         <td className="px-4 py-3.5 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadCampaignReport(c)}
-                            disabled={exportingCampaignId === c.id}
-                            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 bg-white hover:bg-blue-50/60 border border-slate-200 hover:border-[#165DFF]/40 rounded-lg text-[11px] font-semibold text-[#172033] hover:text-[#165DFF] transition cursor-pointer disabled:opacity-50"
-                            title="Export campaign report as CSV"
-                          >
-                            {exportingCampaignId === c.id ? (
-                              <Loader2
-                                size={12}
-                                className="animate-spin text-[#165DFF]"
-                              />
-                            ) : (
-                              <Download size={12} />
+                          <div className="inline-flex items-center justify-center gap-1.5">
+                            {["scheduled", "queued", "running"].includes(
+                              String(c.status || "").toLowerCase()
+                            ) && (
+                              <button
+                                type="button"
+                                onClick={() => handleStopCampaign(c)}
+                                disabled={Boolean(stoppingCampaignIds[c.id])}
+                                className="inline-flex items-center justify-center gap-1 px-2 py-1 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg text-[11px] font-semibold text-red-700 transition cursor-pointer disabled:opacity-50"
+                                title={
+                                  String(c.status || "").toLowerCase() ===
+                                  "scheduled"
+                                    ? "Cancel scheduled campaign"
+                                    : "Stop running/queued campaign"
+                                }
+                              >
+                                {stoppingCampaignIds[c.id] ? (
+                                  <Loader2
+                                    size={12}
+                                    className="animate-spin text-red-600"
+                                  />
+                                ) : (
+                                  <StopCircle size={12} />
+                                )}
+                                <span>
+                                  {String(c.status || "").toLowerCase() ===
+                                  "scheduled"
+                                    ? "Cancel"
+                                    : "Stop"}
+                                </span>
+                              </button>
                             )}
-                            <span>Export</span>
-                          </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadCampaignReport(c)}
+                              disabled={exportingCampaignId === c.id}
+                              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 bg-white hover:bg-blue-50/60 border border-slate-200 hover:border-[#165DFF]/40 rounded-lg text-[11px] font-semibold text-[#172033] hover:text-[#165DFF] transition cursor-pointer disabled:opacity-50"
+                              title="Export campaign report as CSV"
+                            >
+                              {exportingCampaignId === c.id ? (
+                                <Loader2
+                                  size={12}
+                                  className="animate-spin text-[#165DFF]"
+                                />
+                              ) : (
+                                <Download size={12} />
+                              )}
+                              <span>Export</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
