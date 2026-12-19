@@ -2869,21 +2869,20 @@ const JaivikPortal = () => {
                           <th className="px-4 py-3 font-semibold">Phone</th>
                           <th className="px-4 py-3 font-semibold">Name</th>
                           <th className="px-4 py-3 font-semibold">Status</th>
-                          <th className="px-4 py-3 font-semibold">Run ID</th>
                           <th className="px-4 py-3 font-semibold">Sent At</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {historyLoading ? (
                           <tr>
-                            <td colSpan={5} className="px-4 py-12 text-center text-[#64748B]">
+                            <td colSpan={4} className="px-4 py-12 text-center text-[#64748B]">
                               <Loader2 size={18} className="animate-spin inline mr-2" />
                               Loading history...
                             </td>
                           </tr>
                         ) : rows.length === 0 ? (
                           <tr>
-                            <td colSpan={5} className="px-4 py-12 text-center text-[#64748B]">
+                            <td colSpan={4} className="px-4 py-12 text-center text-[#64748B]">
                               No campaign records found.
                             </td>
                           </tr>
@@ -2909,11 +2908,6 @@ const JaivikPortal = () => {
                                 ) : (
                                   <StatusBadge status={row.status} />
                                 )}
-                              </td>
-                              <td className="px-4 py-3 font-mono text-[11px] text-[#64748B]">
-                                {row.campaign_run_id
-                                  ? `${row.campaign_run_id.slice(0, 8)}...`
-                                  : "-"}
                               </td>
                               <td className="px-4 py-3 text-[#64748B] whitespace-nowrap">
                                 {row.sent_at
