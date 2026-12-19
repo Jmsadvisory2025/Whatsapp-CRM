@@ -2863,13 +2863,13 @@ const JaivikPortal = () => {
 
                 <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
+                    <table className="w-full table-fixed text-left text-xs">
                       <thead className="bg-slate-50 border-b border-slate-200 text-[#64748B]">
                         <tr>
-                          <th className="px-4 py-3 font-semibold">Phone</th>
-                          <th className="px-4 py-3 font-semibold">Name</th>
-                          <th className="px-4 py-3 font-semibold">Status</th>
-                          <th className="px-4 py-3 font-semibold">Sent At</th>
+                          <th className="w-[22%] px-4 py-3 font-semibold">Phone</th>
+                          <th className="w-[33%] px-4 py-3 font-semibold">Name</th>
+                          <th className="w-[20%] px-4 py-3 font-semibold">Status</th>
+                          <th className="w-[25%] px-4 py-3 font-semibold">Sent At</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -2889,10 +2889,13 @@ const JaivikPortal = () => {
                         ) : (
                           rows.map((row) => (
                             <tr key={row.id} className="hover:bg-slate-50/70">
-                              <td className="px-4 py-3 font-mono font-medium text-[#172033]">
+                              <td className="px-4 py-3 font-mono font-medium text-[#172033] truncate">
                                 {row.phone}
                               </td>
-                              <td className="px-4 py-3 text-[#172033]">
+                              <td
+                                className="px-4 py-3 text-[#172033] truncate"
+                                title={row.name || ""}
+                              >
                                 {row.name || "-"}
                               </td>
                               <td className="px-4 py-3">
