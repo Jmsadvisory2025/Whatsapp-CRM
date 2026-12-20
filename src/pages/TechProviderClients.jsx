@@ -569,6 +569,33 @@ function ClientRow({ client, onStatusChange, onClientUpdate }) {
 
         {/* Badge row */}
         <div className="flex gap-1.5 items-center flex-wrap">
+          {client.is_campaign_running && client.active_campaign ? (
+            <div
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-[11px] font-semibold max-w-[260px]"
+              title={
+                client.active_campaign.name
+                  ? `Campaign: ${client.active_campaign.name}`
+                  : "Active campaign"
+              }
+            >
+              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+              <span className="truncate">
+                {client.active_campaign.name
+                  ? client.active_campaign.name
+                  : client.active_campaign.status === "queued"
+                    ? "Campaign Queued"
+                    : "Campaign Running"}
+              </span>
+              <span className="text-emerald-700 font-bold tabular-nums shrink-0">
+                ({client.active_campaign.sent_count ?? 0}/
+                {client.active_campaign.total_count ?? 0})
+              </span>
+            </div>
+          ) : (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-[11px] font-medium text-slate-400">
+              Idle
+            </span>
+          )}
           <StatusBadge status={client.status} />
           <WABABadge connected={client.waba_connected} />
           <MetaStatusBadge client={client} />
@@ -598,6 +625,51 @@ function ClientRow({ client, onStatusChange, onClientUpdate }) {
       {/* ── Expanded ── */}
       {expanded && (
         <div className="border-t border-slate-100 px-5 py-4 bg-slate-50/50 space-y-4">
+          {/* ── Active Campaign Live Progress ── */}
+          {client.is_campaign_running && client.active_campaign && (() => {
+            const ac = client.active_campaign;
+            const total = ac.total_count ?? 0;
+            const sent = ac.sent_count ?? 0;
+            const failed = ac.failed_count ?? 0;
+            const pct = total > 0 ? Math.min(100, Math.round(((sent + failed) / total) * 100)) : 0;
+
+            return (
+              <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    <span className="text-xs font-bold text-emerald-900 truncate">
+                      {ac.name || "Active Campaign"}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white text-emerald-700 border border-emerald-200 capitalize">
+                      {ac.status || "running"}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-[11px] font-semibold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-[#172033]">
+                      Total: {total.toLocaleString()}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-100/80 text-emerald-800">
+                      Sent: {sent.toLocaleString()}
+                    </span>
+                    {failed > 0 && (
+                      <span className="px-2 py-0.5 rounded-md bg-red-100/80 text-red-700">
+                        Failed: {failed.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="w-full h-1.5 bg-emerald-200/60 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })()}
           {client.meta_status === "error" && (
             <div className="bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5 text-red-700 text-xs font-medium flex gap-2 items-center">
               <AlertTriangle size={14} />
@@ -891,6 +963,7 @@ export default function TechProviderClients() {
   const [error, setError] = useState(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [runningOnly, setRunningOnly] = useState(false);
 
   // Fast load by default (meta=0 skips slow synchronous Meta Graph API calls per client)
   const load = useCallback(
@@ -935,6 +1008,14 @@ export default function TechProviderClients() {
     }
   }, [load]);
 
+  // Auto-refresh every 15s with ?meta=0 for live campaign progress updates
+  useEffect(() => {
+    const interval = setInterval(() => {
+      load({ withLiveMeta: false, silent: true });
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [load]);
+
   const handleStatusChange = async (clientId, newStatus) => {
     await axios.patch(
       `${API_BASE_URL}api/techprovider/clients/${clientId}/`,
@@ -949,6 +1030,9 @@ export default function TechProviderClients() {
     const list = data?.clients || [];
     const q = search.trim().toLowerCase();
     return list.filter((c) => {
+      if (runningOnly && !(c.is_campaign_running && c.active_campaign)) {
+        return false;
+      }
       if (statusFilter && c.status !== statusFilter) return false;
       if (
         q &&
@@ -962,7 +1046,7 @@ export default function TechProviderClients() {
       }
       return true;
     });
-  }, [data, search, statusFilter]);
+  }, [data, search, statusFilter, runningOnly]);
 
   if (!canViewClients(userEmail)) {
     return (
@@ -1080,11 +1164,50 @@ export default function TechProviderClients() {
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-[#64748B]">
-          <span className="font-semibold text-[#172033]">Showing</span>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-[#165DFF] border border-blue-100 tabular-nums">
-            {filteredClients.length}
-          </span>
+        <div className="flex items-center gap-3 text-xs text-[#64748B]">
+          <button
+            type="button"
+            onClick={() => setRunningOnly((prev) => !prev)}
+            title={
+              runningOnly
+                ? "Click to show all clients"
+                : "Click to filter clients with running campaigns"
+            }
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border transition-all cursor-pointer ${
+              runningOnly
+                ? "bg-emerald-600 border-emerald-600 text-white shadow-xs"
+                : "bg-emerald-50/80 border-emerald-200/80 hover:border-emerald-400 hover:bg-emerald-100/70 text-[#172033]"
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                runningOnly
+                  ? "bg-white animate-pulse"
+                  : (summary.running_campaigns ?? 0) > 0
+                    ? "bg-emerald-500 animate-pulse"
+                    : "bg-slate-300"
+              }`}
+            />
+            <span className="text-[11px] font-semibold">
+              Running Campaigns
+            </span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                runningOnly
+                  ? "bg-white/20 text-white"
+                  : "bg-white text-emerald-700 border border-emerald-200"
+              }`}
+            >
+              {summary.running_campaigns ?? 0}
+            </span>
+          </button>
+
+          <div className="flex items-center gap-1.5">
+            <span className="font-semibold text-[#172033]">Showing</span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-[#165DFF] border border-blue-100 tabular-nums">
+              {filteredClients.length}
+            </span>
+          </div>
         </div>
       </div>
 

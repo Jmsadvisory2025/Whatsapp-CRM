@@ -334,8 +334,20 @@ const campaignSlice = createSlice({
       .addCase(fetchCampaigns.fulfilled, (state, action) => {
         state.isFetchingCampaigns = false;
         const payload = action.payload;
+        const existingMap = new Map(
+          (state.campaigns || []).map((c) => [c.id, c])
+        );
+        const mergeExisting = (list) =>
+          list.map((item) => {
+            const prev = existingMap.get(item.id);
+            if (prev && !item.scheduled_at && prev.scheduled_at) {
+              return { ...item, scheduled_at: prev.scheduled_at };
+            }
+            return item;
+          });
+
         if (Array.isArray(payload)) {
-          state.campaigns = payload;
+          state.campaigns = mergeExisting(payload);
           state.campaignPagination = {
             count: payload.length,
             totalPages: 1,
@@ -345,7 +357,7 @@ const campaignSlice = createSlice({
             hasPrevious: false,
           };
         } else if (payload && Array.isArray(payload.results)) {
-          state.campaigns = payload.results;
+          state.campaigns = mergeExisting(payload.results);
           state.campaignPagination = {
             count: payload.count ?? payload.results.length,
             totalPages: payload.total_pages ?? Math.ceil((payload.count || payload.results.length) / (payload.page_size || 10)),

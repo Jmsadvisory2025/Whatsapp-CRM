@@ -33,6 +33,7 @@ import {
   Users,
   Clock3,
   Calendar,
+  Bell,
   StopCircle,
   RotateCcw,
   Image,
@@ -99,8 +100,14 @@ function parsePhoneNumbers(text) {
   const seen = new Set();
   const validNumbers = [];
   const validContacts = [];
+  const allRows = [];
   let duplicates = 0;
   let invalid = 0;
+
+  const nameColIdx = lowerHeaders.findIndex((h) =>
+    /^(name|full_name|first_name|customer_name|client_name|naam)$/i.test(h) ||
+    /name/i.test(h)
+  );
 
   for (let i = startRow; i < lines.length; i++) {
     const cols = parseCSVLine(lines[i]);
@@ -110,27 +117,62 @@ function parsePhoneNumbers(text) {
     const n = rawVal.replace(/[\s\-().]/g, "");
     const digits = n.replace(/\D/g, "");
 
-    if (digits.length < 7 || digits.length > 15) {
-      invalid++;
-      continue;
-    }
-    if (seen.has(digits)) {
-      duplicates++;
-      continue;
-    }
-
-    seen.add(digits);
-    validNumbers.push(n);
-
     const rowData = {};
     rawHeaders.forEach((h, colIdx) => {
       rowData[h] = cols[colIdx] || "";
       rowData[h.toLowerCase()] = cols[colIdx] || "";
     });
 
-    validContacts.push({
+    const displayName =
+      nameColIdx !== -1 && nameColIdx !== phoneColIdx
+        ? cols[nameColIdx] || ""
+        : cols.length > 1 && phoneColIdx === 0
+          ? cols[1] || ""
+          : "";
+
+    if (digits.length < 7 || digits.length > 15) {
+      invalid++;
+      allRows.push({
+        id: `row-${i}-${rawVal}`,
+        phone: n || rawVal,
+        rawPhone: rawVal,
+        name: displayName,
+        status: "invalid",
+        cols,
+        data: rowData,
+      });
+      continue;
+    }
+    if (seen.has(digits)) {
+      duplicates++;
+      allRows.push({
+        id: `row-${i}-${digits}`,
+        phone: n,
+        rawPhone: rawVal,
+        name: displayName,
+        status: "duplicate",
+        cols,
+        data: rowData,
+      });
+      continue;
+    }
+
+    seen.add(digits);
+    validNumbers.push(n);
+
+    const contactObj = {
       phone: n,
       cols: cols,
+      data: rowData,
+    };
+    validContacts.push(contactObj);
+    allRows.push({
+      id: `row-${i}-${digits}`,
+      phone: n,
+      rawPhone: rawVal,
+      name: displayName,
+      status: "valid",
+      cols,
       data: rowData,
     });
   }
@@ -138,6 +180,7 @@ function parsePhoneNumbers(text) {
   return {
     valid: validNumbers,
     contacts: validContacts,
+    allRows,
     headers: hasHeaderRow ? rawHeaders : ["phone"],
     duplicates,
     invalid,
@@ -487,6 +530,9 @@ const Campaign = () => {
 
   const [phoneNumbers, setPhoneNumbers] = useState([]);
   const [csvContacts, setCsvContacts] = useState([]);
+  const [uploadedRows, setUploadedRows] = useState([]);
+  const [contactFilter, setContactFilter] = useState("all");
+  const [contactSearch, setContactSearch] = useState("");
   const [csvHeaders, setCsvHeaders] = useState([]);
   const [columnMapping, setColumnMapping] = useState({});
   const [fileName, setFileName] = useState(null);
@@ -498,9 +544,11 @@ const Campaign = () => {
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
   const [scheduledAt, setScheduledAt] = useState("");
   const [scheduleError, setScheduleError] = useState(null);
+  const [showScheduledBell, setShowScheduledBell] = useState(false);
 
   const topRef = useRef(null);
   const lastPayloadRef = useRef(null);
+  const scheduledBellRef = useRef(null);
   const fileInputRef = useRef();
   const mediaInputRef = useRef();
   const [mediaFile, setMediaFile] = useState(null);
@@ -823,6 +871,19 @@ const Campaign = () => {
   };
 
   useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (
+        scheduledBellRef.current &&
+        !scheduledBellRef.current.contains(e.target)
+      ) {
+        setShowScheduledBell(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
     if (tab === "history") {
       dispatch(
         fetchCampaigns({
@@ -835,6 +896,7 @@ const Campaign = () => {
       if (!approvedTemplates || approvedTemplates.length === 0) {
         dispatch(fetchApprovedTemplates());
       }
+      dispatch(fetchCampaigns({ page: 1, pageSize: 50 }));
     }
   }, [dispatch, tab, historyPage, historyPageSize, historySearch]);
 
@@ -902,6 +964,18 @@ const Campaign = () => {
     return () => clearInterval(intervalId);
   }, [tab, campaigns, dispatch]);
 
+  // Auto-dismiss banner 5s after campaign reaches a final/scheduled state
+  useEffect(() => {
+    if (!sendSuccess) return;
+    const st = String(sendSuccess.status || "").toLowerCase();
+    if (["completed", "stopped", "cancelled", "failed", "scheduled"].includes(st)) {
+      const t = setTimeout(() => {
+        dispatch(clearSendResult());
+      }, 5000);
+      return () => clearTimeout(t);
+    }
+  }, [sendSuccess?.id, sendSuccess?.status, dispatch]);
+
   const lastClearedSuccessIdRef = useRef(null);
 
   useEffect(() => {
@@ -915,6 +989,8 @@ const Campaign = () => {
       setSelectedTemplateId(null);
       setPhoneNumbers([]);
       setCsvContacts([]);
+      setUploadedRows([]);
+      setContactFilter("all");
       setCsvHeaders([]);
       setColumnMapping({});
       setFileName(null);
@@ -990,16 +1066,35 @@ const Campaign = () => {
     );
   }, [approvedTemplates, templateSearch]);
 
+  const scheduledCampaigns = useMemo(() => {
+    return (campaigns || []).filter(
+      (c) => String(c.status || "").toLowerCase() === "scheduled"
+    );
+  }, [campaigns]);
+
   const filteredCampaigns = useMemo(() => {
-    if (!historySearch.trim()) return campaigns;
+    const nonScheduled = (campaigns || []).filter(
+      (c) => String(c.status || "").toLowerCase() !== "scheduled"
+    );
+    if (!historySearch.trim()) return nonScheduled;
     const q = historySearch.toLowerCase();
-    return campaigns.filter(
+    return nonScheduled.filter(
       (c) =>
         (c.name || "").toLowerCase().includes(q) ||
         (c.template_name || c.template || "").toLowerCase().includes(q) ||
         (c.status || "").toLowerCase().includes(q)
     );
   }, [campaigns, historySearch]);
+
+  // Hydrate scheduled_at from detail endpoint if list endpoint omitted it
+  useEffect(() => {
+    if (!showScheduledBell || scheduledCampaigns.length === 0) return;
+    scheduledCampaigns.forEach((sc) => {
+      if (sc?.id && !sc.scheduled_at) {
+        dispatch(fetchCampaignStatus(sc.id));
+      }
+    });
+  }, [showScheduledBell, scheduledCampaigns, dispatch]);
 
   const canProceedToStep2 = Boolean(
     campaignName.trim() &&
@@ -1140,16 +1235,23 @@ const Campaign = () => {
         setRawCSVError("No valid phone numbers found inside CSV.");
         setPhoneNumbers([]);
         setCsvContacts([]);
+        setUploadedRows(parsedStats.allRows || []);
+        setContactFilter("all");
         setCsvHeaders([]);
         setColumnMapping({});
         setFileName(null);
-        setCsvStats({ duplicates: 0, invalid: 0 });
+        setCsvStats({
+          duplicates: parsedStats.duplicates || 0,
+          invalid: parsedStats.invalid || 0,
+        });
       } else if (parsedStats.valid.length > MAX_CAMPAIGN_RECIPIENTS) {
         setRawCSVError(
           `Maximum ${MAX_CAMPAIGN_RECIPIENTS.toLocaleString()} phone numbers allowed per campaign (found ${parsedStats.valid.length.toLocaleString()}). Please split your CSV into smaller batches.`
         );
         setPhoneNumbers([]);
         setCsvContacts([]);
+        setUploadedRows([]);
+        setContactFilter("all");
         setCsvHeaders([]);
         setColumnMapping({});
         setFileName(null);
@@ -1157,6 +1259,8 @@ const Campaign = () => {
       } else {
         setPhoneNumbers(parsedStats.valid);
         setCsvContacts(parsedStats.contacts || []);
+        setUploadedRows(parsedStats.allRows || []);
+        setContactFilter("all");
         const headers = parsedStats.headers || [];
         setCsvHeaders(headers);
         setFileName(file.name);
@@ -1195,6 +1299,57 @@ const Campaign = () => {
     };
 
     reader.readAsText(file);
+  };
+
+  const syncFromUploadedRows = (nextRows) => {
+    const seen = new Set();
+    const validNumbers = [];
+    const validContacts = [];
+    let duplicates = 0;
+    let invalid = 0;
+
+    const recomputed = nextRows.map((row) => {
+      const digits = String(row.phone || "").replace(/\D/g, "");
+      if (digits.length < 7 || digits.length > 15) {
+        invalid++;
+        return { ...row, status: "invalid" };
+      }
+      if (seen.has(digits)) {
+        duplicates++;
+        return { ...row, status: "duplicate" };
+      }
+      seen.add(digits);
+      validNumbers.push(row.phone);
+      validContacts.push({
+        phone: row.phone,
+        cols: row.cols,
+        data: row.data,
+      });
+      return { ...row, status: "valid" };
+    });
+
+    setUploadedRows(recomputed);
+    setPhoneNumbers(validNumbers);
+    setCsvContacts(validContacts);
+    setCsvStats({ duplicates, invalid });
+    if (recomputed.length === 0) {
+      setFileName(null);
+      setCsvHeaders([]);
+      setColumnMapping({});
+      setContactFilter("all");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleDeleteUploadedRow = (rowId) => {
+    const nextRows = uploadedRows.filter((r) => r.id !== rowId);
+    syncFromUploadedRows(nextRows);
+  };
+
+  const handleRemoveInvalidAndDuplicates = () => {
+    const nextRows = uploadedRows.filter((r) => r.status === "valid");
+    syncFromUploadedRows(nextRows);
+    setContactFilter("all");
   };
 
   const handleDrop = (e) => {
@@ -1311,6 +1466,8 @@ const Campaign = () => {
     setSelectedTemplateId(null);
     setPhoneNumbers([]);
     setCsvContacts([]);
+    setUploadedRows([]);
+    setContactFilter("all");
     setCsvHeaders([]);
     setColumnMapping({});
     setFileName(null);
@@ -1352,8 +1509,120 @@ const Campaign = () => {
           </p>
         </div>
 
-        {/* Right Toolbar: Refresh */}
+        {/* Right Toolbar: Scheduled Bell + Refresh */}
         <div className="flex items-center flex-wrap gap-2.5">
+          {tab === "new" && (
+            <div ref={scheduledBellRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setShowScheduledBell((prev) => !prev)}
+                className="relative h-9 w-9 flex items-center justify-center bg-white border border-slate-300 rounded-xl text-[#172033] hover:border-[#165DFF]/40 hover:text-[#165DFF] hover:bg-blue-50/30 transition-all shadow-2xs cursor-pointer"
+                title="Scheduled Campaigns"
+              >
+                <Bell
+                  size={15}
+                  className={
+                    scheduledCampaigns.length > 0
+                      ? "text-[#165DFF]"
+                      : "text-[#64748B]"
+                  }
+                />
+                {scheduledCampaigns.length > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#165DFF] text-white text-[10px] font-bold flex items-center justify-center shadow-xs tabular-nums">
+                    {scheduledCampaigns.length}
+                  </span>
+                )}
+              </button>
+
+              {showScheduledBell && (
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-300 rounded-2xl shadow-xl z-50 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Calendar size={14} className="text-[#165DFF]" />
+                      <h3 className="text-xs font-bold text-[#172033]">
+                        Scheduled Campaigns
+                      </h3>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80 tabular-nums">
+                      {scheduledCampaigns.length}
+                    </span>
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-200">
+                    {scheduledCampaigns.length === 0 ? (
+                      <div className="py-8 px-4 text-center">
+                        <Bell
+                          size={20}
+                          className="text-slate-300 mx-auto mb-2"
+                        />
+                        <p className="text-xs font-semibold text-[#172033]">
+                          No scheduled campaigns
+                        </p>
+                        <p className="text-[11px] text-[#64748B] mt-0.5">
+                          Campaigns you schedule will appear here until they
+                          run.
+                        </p>
+                      </div>
+                    ) : (
+                      scheduledCampaigns.map((sc) => (
+                        <div
+                          key={sc.id}
+                          className="px-4 py-3 hover:bg-slate-50/80 transition flex items-start justify-between gap-3"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className="text-xs font-bold text-[#172033] truncate"
+                              title={sc.name}
+                            >
+                              {sc.name}
+                            </p>
+                            <p className="text-[11px] text-[#64748B] truncate mt-0.5">
+                              {sc.template_name || sc.template || "Template"} •{" "}
+                              {(sc.total_count ?? 0).toLocaleString()} contacts
+                            </p>
+                            {sc.scheduled_at && (
+                              <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200/70 text-[10px] font-semibold text-indigo-700">
+                                <Clock3 size={10} />
+                                <span>
+                                  {new Date(sc.scheduled_at).toLocaleString(
+                                    "en-IN",
+                                    {
+                                      day: "numeric",
+                                      month: "short",
+                                      year: "numeric",
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                      hour12: true,
+                                    }
+                                  )}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleStopCampaign(sc)}
+                            disabled={Boolean(stoppingCampaignIds[sc.id])}
+                            className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] font-semibold text-red-700 transition cursor-pointer disabled:opacity-50"
+                            title="Cancel scheduled campaign"
+                          >
+                            {stoppingCampaignIds[sc.id] ? (
+                              <Loader2 size={11} className="animate-spin" />
+                            ) : (
+                              <StopCircle size={11} />
+                            )}
+                            <span>Cancel</span>
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             onClick={() => {
               if (tab === "history") {
@@ -1362,6 +1631,7 @@ const Campaign = () => {
                 dispatch(fetchCampaigns());
               } else {
                 dispatch(fetchApprovedTemplates());
+                dispatch(fetchCampaigns({ page: 1, pageSize: 50 }));
               }
             }}
             disabled={isFetchingCampaigns || isFetchingTemplates}
@@ -1380,84 +1650,69 @@ const Campaign = () => {
         </div>
       </div>
 
-      {/* ── SUCCESS BANNER (202 Accepted + Live Polling Progress) ── */}
+      {/* ── SUCCESS BANNER (Compact, Client-Friendly, Auto-Dismisses on Complete) ── */}
       {sendSuccess && (() => {
         const st = String(sendSuccess.status || "queued").toLowerCase();
         const isStoppable = ["scheduled", "queued", "running"].includes(st);
-        const isPolling = ["queued", "running"].includes(st);
-        const isScheduled = st === "scheduled" || Boolean(sendSuccess.scheduled_at);
-        const headingText =
-          st === "completed"
-            ? `Campaign "${sendSuccess.name || "Broadcast"}" completed!`
-            : st === "stopped" || st === "cancelled"
-              ? `Campaign "${sendSuccess.name || "Broadcast"}" ${st}.`
-              : st === "failed"
-                ? `Campaign "${sendSuccess.name || "Broadcast"}" failed.`
-                : isScheduled && st === "scheduled"
-                  ? `Campaign "${sendSuccess.name || "Broadcast"}" scheduled!`
-                  : st === "running"
-                    ? `Campaign "${sendSuccess.name || "Broadcast"}" is running...`
-                    : `Campaign "${sendSuccess.name || "Broadcast"}" launched!`;
+        const isSendingNow = ["queued", "running"].includes(st);
+        const name = sendSuccess.name || "Campaign";
+        const total = sendSuccess.total_count ?? 0;
+        const sent = sendSuccess.sent_count ?? 0;
+        const failed = sendSuccess.failed_count ?? 0;
+
+        let summaryText = "";
+        if (st === "completed") {
+          summaryText = `Campaign "${name}" sent successfully!`;
+        } else if (st === "scheduled") {
+          const timeStr = sendSuccess.scheduled_at
+            ? new Date(sendSuccess.scheduled_at).toLocaleString("en-IN", {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })
+            : "";
+          summaryText = timeStr
+            ? `Campaign "${name}" scheduled for ${timeStr}.`
+            : `Campaign "${name}" scheduled!`;
+        } else if (st === "stopped" || st === "cancelled") {
+          summaryText = `Campaign "${name}" has been stopped.`;
+        } else if (st === "failed") {
+          summaryText = `Campaign "${name}" could not be sent.`;
+        } else {
+          summaryText = `Sending "${name}" to ${total.toLocaleString()} contacts...`;
+        }
 
         return (
-          <div className="shrink-0 bg-emerald-50 border border-emerald-200/80 rounded-2xl p-3.5 flex items-start gap-3">
-            {isPolling ? (
-              <Loader2
-                size={18}
-                className="text-emerald-600 mt-0.5 shrink-0 animate-spin"
-              />
-            ) : (
-              <CheckCircle2
-                size={18}
-                className="text-emerald-600 mt-0.5 shrink-0"
-              />
-            )}
-
-            <div className="flex-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-xs font-bold text-emerald-800">
-                  {headingText}
-                </p>
-                {campaignStatusBadge(sendSuccess.status || "queued")}
-              </div>
-
-              {sendSuccess.message && (
-                <p className="text-[11px] text-emerald-700/90 mt-1">
-                  {sendSuccess.message}
-                </p>
+          <div className="shrink-0 bg-emerald-50 border border-emerald-200/80 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+              {isSendingNow ? (
+                <Loader2
+                  size={15}
+                  className="text-emerald-600 shrink-0 animate-spin"
+                />
+              ) : (
+                <CheckCircle2
+                  size={15}
+                  className="text-emerald-600 shrink-0"
+                />
               )}
 
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                <span className="bg-white border border-emerald-200 text-emerald-800 px-2.5 py-0.5 rounded-md tabular-nums">
-                  Total: {sendSuccess.total_count ?? 0}
+              <span className="text-xs font-semibold text-emerald-900 truncate">
+                {summaryText}
+              </span>
+
+              {(st === "completed" || isSendingNow) && (
+                <span className="text-[11px] font-medium text-emerald-700 bg-white/80 border border-emerald-200/80 px-2 py-0.5 rounded-md tabular-nums">
+                  {sent} / {total} sent
                 </span>
-                {typeof sendSuccess.batches_queued === "number" && (
-                  <span className="bg-white border border-emerald-200 text-emerald-800 px-2.5 py-0.5 rounded-md tabular-nums">
-                    Batches: {sendSuccess.batches_queued}
-                  </span>
-                )}
-                {typeof sendSuccess.sent_count === "number" && (
-                  <span className="bg-emerald-100/80 text-emerald-800 px-2.5 py-0.5 rounded-md tabular-nums">
-                    Sent: {sendSuccess.sent_count}
-                  </span>
-                )}
-                {typeof sendSuccess.failed_count === "number" && (
-                  <span className="bg-red-100/80 text-red-700 px-2.5 py-0.5 rounded-md tabular-nums">
-                    Failed: {sendSuccess.failed_count}
-                  </span>
-                )}
-                {sendSuccess.invalid_numbers_skipped > 0 && (
-                  <span className="bg-amber-100/80 text-amber-800 px-2.5 py-0.5 rounded-md tabular-nums">
-                    Invalid Skipped: {sendSuccess.invalid_numbers_skipped}
-                  </span>
-                )}
-                {sendSuccess.scheduled_at && (
-                  <span className="bg-indigo-50 border border-indigo-200 text-indigo-700 px-2.5 py-0.5 rounded-md">
-                    Scheduled:{" "}
-                    {new Date(sendSuccess.scheduled_at).toLocaleString("en-IN")}
-                  </span>
-                )}
-              </div>
+              )}
+
+              {failed > 0 && (
+                <span className="text-[11px] font-medium text-red-700 bg-red-100/80 px-2 py-0.5 rounded-md tabular-nums">
+                  {failed} failed
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -1469,9 +1724,9 @@ const Campaign = () => {
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] font-semibold text-red-700 transition cursor-pointer disabled:opacity-50"
                 >
                   {stoppingCampaignIds[sendSuccess.id] ? (
-                    <Loader2 size={12} className="animate-spin" />
+                    <Loader2 size={11} className="animate-spin" />
                   ) : (
-                    <StopCircle size={12} />
+                    <StopCircle size={11} />
                   )}
                   <span>{st === "scheduled" ? "Cancel" : "Stop"}</span>
                 </button>
@@ -1483,7 +1738,7 @@ const Campaign = () => {
                 className="text-emerald-600 hover:text-emerald-800 cursor-pointer"
                 title="Dismiss"
               >
-                <X size={15} />
+                <X size={14} />
               </button>
             </div>
           </div>
@@ -1633,83 +1888,6 @@ const Campaign = () => {
                 );
               })}
             </div>
-
-            {/* TOP STEP ACTIONS (Always accessible without scrolling) */}
-            <div className="flex items-center justify-end gap-2 shrink-0 xl:pl-3 xl:border-l xl:border-slate-100">
-              {currentStep === 1 && (
-                <button
-                  type="button"
-                  disabled={!canProceedToStep2}
-                  onClick={() => setCurrentStep(2)}
-                  className="h-9 px-4 rounded-xl bg-[#165DFF] hover:bg-[#1247CC] text-white font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-blue-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition text-xs cursor-pointer whitespace-nowrap"
-                >
-                  <span>Next: Select Template</span>
-                  <ArrowRight size={13} />
-                </button>
-              )}
-
-              {currentStep === 2 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep(1)}
-                    className="h-9 px-3.5 rounded-xl border border-slate-300 text-[#172033] hover:bg-slate-50 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-                  >
-                    <ArrowLeft size={13} />
-                    <span>Back</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canProceedToStep3}
-                    onClick={() => setCurrentStep(3)}
-                    className="h-9 px-4 rounded-xl bg-[#165DFF] hover:bg-[#1247CC] text-white font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-blue-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition text-xs cursor-pointer whitespace-nowrap"
-                  >
-                    <span>Next: Summary & Launch</span>
-                    <ArrowRight size={13} />
-                  </button>
-                </>
-              )}
-
-              {currentStep === 3 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep(2)}
-                    className="h-9 px-3.5 rounded-xl border border-slate-300 text-[#172033] hover:bg-slate-50 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-                  >
-                    <ArrowLeft size={13} />
-                    <span>Back</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleReset}
-                    className="h-9 px-3 rounded-xl border border-slate-300 text-[#64748B] hover:text-[#172033] hover:bg-slate-50 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
-                  >
-                    Reset
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSend}
-                    disabled={!canSend}
-                    className="h-9 px-4 rounded-xl bg-[#165DFF] hover:bg-[#1247CC] text-white font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-blue-500/20 transition disabled:opacity-40 disabled:cursor-not-allowed text-xs cursor-pointer whitespace-nowrap"
-                  >
-                    {isSending ? (
-                      <>
-                        <Loader2 size={13} className="animate-spin" />
-                        <span>Sending...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Send size={13} />
-                        <span>
-                          Send Campaign ({phoneNumbers.length.toLocaleString()})
-                        </span>
-                      </>
-                    )}
-                  </button>
-                </>
-              )}
-            </div>
           </div>
 
           {/* STEP 1: CAMPAIGN DETAILS & CONTACTS */}
@@ -1776,7 +1954,7 @@ const Campaign = () => {
                     />
                     <div className="leading-relaxed">
                       <strong>Broadcast Best Practice:</strong> Only send
-                      approved marketing templates to opted-in users to ensure a
+                      approved templates to opted-in users to ensure a
                       high delivery rate.
                     </div>
                   </div>
@@ -1806,13 +1984,18 @@ const Campaign = () => {
                           Sample CSV
                         </button>
 
-                        {phoneNumbers.length > 0 && (
+                        {(phoneNumbers.length > 0 || uploadedRows.length > 0) && (
                           <button
                             type="button"
                             onClick={() => {
                               setPhoneNumbers([]);
+                              setCsvContacts([]);
+                              setUploadedRows([]);
+                              setContactFilter("all");
                               setFileName(null);
                               setCsvStats({ duplicates: 0, invalid: 0 });
+                              if (fileInputRef.current)
+                                fileInputRef.current.value = "";
                             }}
                             className="text-red-500 hover:text-red-600 text-xs font-semibold flex items-center gap-1 cursor-pointer"
                           >
@@ -1877,23 +2060,43 @@ const Campaign = () => {
                       )}
                     </div>
 
-                    {/* STATS BREAKDOWN */}
-                    {phoneNumbers.length > 0 && (
+                    {/* STATS BREAKDOWN (Clickable Filters) */}
+                    {uploadedRows.length > 0 && (
                       <div className="grid grid-cols-3 gap-2 mt-2.5">
-                        <div className="bg-emerald-50 border border-emerald-200/80 rounded-xl p-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setContactFilter((f) =>
+                              f === "valid" ? "all" : "valid"
+                            )
+                          }
+                          className={`bg-emerald-50 border rounded-xl p-2 text-center transition cursor-pointer ${
+                            contactFilter === "valid"
+                              ? "border-emerald-500 ring-2 ring-emerald-500/20"
+                              : "border-emerald-200/80 hover:border-emerald-300"
+                          }`}
+                        >
                           <div className="text-xs font-bold text-emerald-700 tabular-nums">
                             {phoneNumbers.length}
                           </div>
                           <div className="text-[10px] font-semibold text-emerald-700 flex items-center justify-center gap-1">
                             <CheckCircle2 size={10} /> Valid
                           </div>
-                        </div>
+                        </button>
 
-                        <div
-                          className={`rounded-xl p-2 text-center border transition-all ${
-                            csvStats.duplicates > 0
-                              ? "bg-amber-50 border-amber-200"
-                              : "bg-slate-50 border-slate-300"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setContactFilter((f) =>
+                              f === "duplicate" ? "all" : "duplicate"
+                            )
+                          }
+                          className={`rounded-xl p-2 text-center border transition-all cursor-pointer ${
+                            contactFilter === "duplicate"
+                              ? "bg-amber-50 border-amber-500 ring-2 ring-amber-500/20"
+                              : csvStats.duplicates > 0
+                                ? "bg-amber-50 border-amber-200 hover:border-amber-300"
+                                : "bg-slate-50 border-slate-300"
                           }`}
                         >
                           <div
@@ -1914,13 +2117,21 @@ const Campaign = () => {
                           >
                             Duplicates
                           </div>
-                        </div>
+                        </button>
 
-                        <div
-                          className={`rounded-xl p-2 text-center border transition-all ${
-                            csvStats.invalid > 0
-                              ? "bg-red-50 border-red-200"
-                              : "bg-slate-50 border-slate-300"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setContactFilter((f) =>
+                              f === "invalid" ? "all" : "invalid"
+                            )
+                          }
+                          className={`rounded-xl p-2 text-center border transition-all cursor-pointer ${
+                            contactFilter === "invalid"
+                              ? "bg-red-50 border-red-500 ring-2 ring-red-500/20"
+                              : csvStats.invalid > 0
+                                ? "bg-red-50 border-red-200 hover:border-red-300"
+                                : "bg-slate-50 border-slate-300"
                           }`}
                         >
                           <div
@@ -1941,50 +2152,185 @@ const Campaign = () => {
                           >
                             Invalid
                           </div>
-                        </div>
+                        </button>
                       </div>
                     )}
+
+                    {/* UPLOADED CONTACTS LIST (All/Valid/Duplicates/Invalid tabs + Search + Delete) */}
+                    {uploadedRows.length > 0 && (() => {
+                      const q = contactSearch.trim().toLowerCase();
+                      const visibleRows = uploadedRows.filter((r) => {
+                        if (contactFilter !== "all" && r.status !== contactFilter)
+                          return false;
+                        if (q) {
+                          const phoneMatch = String(r.phone || r.rawPhone || "")
+                            .toLowerCase()
+                            .includes(q);
+                          const nameMatch = String(r.name || "")
+                            .toLowerCase()
+                            .includes(q);
+                          return phoneMatch || nameMatch;
+                        }
+                        return true;
+                      });
+                      const hasIssues =
+                        csvStats.duplicates > 0 || csvStats.invalid > 0;
+
+                      return (
+                        <div className="mt-3 border border-slate-200 rounded-xl overflow-hidden bg-white">
+                          <div className="px-3 py-2 bg-slate-50/90 border-b border-slate-200 space-y-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              {/* Filter Tabs */}
+                              <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg p-0.5 gap-0.5">
+                                {[
+                                  {
+                                    key: "all",
+                                    label: "All",
+                                    count: uploadedRows.length,
+                                  },
+                                  {
+                                    key: "valid",
+                                    label: "Valid",
+                                    count: phoneNumbers.length,
+                                  },
+                                  {
+                                    key: "duplicate",
+                                    label: "Duplicates",
+                                    count: csvStats.duplicates,
+                                  },
+                                  {
+                                    key: "invalid",
+                                    label: "Invalid",
+                                    count: csvStats.invalid,
+                                  },
+                                ].map((t) => {
+                                  const active = contactFilter === t.key;
+                                  return (
+                                    <button
+                                      key={t.key}
+                                      type="button"
+                                      onClick={() => setContactFilter(t.key)}
+                                      className={`px-2 py-1 rounded-md text-[10px] font-semibold transition cursor-pointer flex items-center gap-1 ${
+                                        active
+                                          ? "bg-[#165DFF] text-white shadow-2xs"
+                                          : "text-[#64748B] hover:text-[#172033] hover:bg-slate-50"
+                                      }`}
+                                    >
+                                      <span>{t.label}</span>
+                                      <span
+                                        className={`px-1 rounded text-[9px] tabular-nums ${
+                                          active
+                                            ? "bg-white/20 text-white"
+                                            : "bg-slate-100 text-[#64748B]"
+                                        }`}
+                                      >
+                                        {t.count}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {hasIssues && (
+                                <button
+                                  type="button"
+                                  onClick={handleRemoveInvalidAndDuplicates}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-[10px] font-semibold text-red-700 transition cursor-pointer"
+                                >
+                                  <Trash2 size={10} />
+                                  Remove Duplicates & Invalid
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Search Bar */}
+                            <div className="relative">
+                              <Search
+                                size={12}
+                                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#94A3B8]"
+                              />
+                              <input
+                                type="text"
+                                value={contactSearch}
+                                onChange={(e) => setContactSearch(e.target.value)}
+                                placeholder="Search by phone number or name..."
+                                className="w-full pl-7 pr-7 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] text-[#172033] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#165DFF]"
+                              />
+                              {contactSearch && (
+                                <button
+                                  type="button"
+                                  onClick={() => setContactSearch("")}
+                                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#172033] cursor-pointer"
+                                >
+                                  <X size={11} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
+                            {visibleRows.length === 0 ? (
+                              <div className="py-5 text-center text-[11px] text-[#64748B]">
+                                {contactSearch
+                                  ? "No matching contacts found"
+                                  : `No ${contactFilter} contacts`}
+                              </div>
+                            ) : (
+                              visibleRows.map((row, idx) => (
+                                <div
+                                  key={row.id}
+                                  className="px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-slate-50/80 transition"
+                                >
+                                  <div className="min-w-0 flex-1 flex items-center gap-2">
+                                    <span className="text-[10px] font-semibold text-[#94A3B8] w-7 shrink-0 tabular-nums">
+                                      {idx + 1}.
+                                    </span>
+                                    <span className="text-[11px] font-mono font-semibold text-[#172033] truncate">
+                                      {row.phone || row.rawPhone}
+                                    </span>
+                                    {row.name && (
+                                      <span className="text-[11px] text-[#64748B] truncate">
+                                        • {row.name}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                        row.status === "valid"
+                                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200/80"
+                                          : row.status === "duplicate"
+                                            ? "bg-amber-50 text-amber-700 border border-amber-200/80"
+                                            : "bg-red-50 text-red-700 border border-red-200/80"
+                                      }`}
+                                    >
+                                      {row.status}
+                                    </span>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleDeleteUploadedRow(row.id)
+                                      }
+                                      className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                                      title="Remove contact"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {rawCSVError && (
                       <div className="mt-2.5 bg-red-50 border border-red-100 rounded-xl px-3 py-2 text-xs text-red-600 flex gap-2">
                         <AlertCircle size={14} className="shrink-0 mt-0.5" />
                         {rawCSVError}
-                      </div>
-                    )}
-
-                    {/* PREVIEW CONTACTS */}
-                    {phoneNumbers.length > 0 && (
-                      <div className="mt-2.5">
-                        <div className="flex items-center justify-between mb-1">
-                          <div className="flex items-center gap-1.5">
-                            <Users size={12} className="text-[#165DFF]" />
-                            <span className="text-[11px] font-semibold text-[#172033]">
-                              Preview Contacts
-                            </span>
-                          </div>
-                          {phoneNumbers.length > 5 && (
-                            <span className="text-[10px] text-[#94A3B8]">
-                              Showing 5 of {phoneNumbers.length}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5">
-                          {phoneNumbers.slice(0, 5).map((n, i) => (
-                            <div
-                              key={i}
-                              className="px-2 py-0.5 bg-slate-100 border border-slate-300 rounded-lg text-[11px] text-[#172033] font-mono flex items-center gap-1"
-                            >
-                              <Phone size={10} className="text-[#165DFF]" />
-                              {n}
-                            </div>
-                          ))}
-                          {phoneNumbers.length > 5 && (
-                            <div className="px-2 py-0.5 bg-blue-50 text-[#165DFF] border border-blue-100 rounded-lg text-[11px] font-semibold">
-                              +{phoneNumbers.length - 5} more
-                            </div>
-                          )}
-                        </div>
                       </div>
                     )}
                   </div>
@@ -2506,9 +2852,6 @@ const Campaign = () => {
                             }}
                             className="w-4 h-4 rounded border-slate-300 text-[#165DFF] focus:ring-[#165DFF] cursor-pointer"
                           />
-                          <span className="text-[11px] font-semibold text-[#64748B]">
-                            {scheduleEnabled ? "Scheduled" : "Send Now"}
-                          </span>
                         </label>
                       </div>
 
@@ -2877,26 +3220,47 @@ const Campaign = () => {
                           {campaignStatusBadge(c.status)}
                         </td>
 
-                        {/* Date */}
-                        <td
-                          className="px-4 py-3.5 text-xs text-[#64748B] whitespace-nowrap truncate"
-                          title={
-                            c.created_at
-                              ? new Date(c.created_at).toLocaleString("en-IN")
-                              : ""
-                          }
-                        >
-                          {c.created_at
-                            ? new Date(c.created_at).toLocaleDateString(
-                                "en-IN",
-                                {
-                                  day: "numeric",
-                                  month: "short",
-                                  year: "numeric",
-                                }
-                              )
-                            : "—"}
-                        </td>
+                        {/* Date & Time (prefer scheduled_at if scheduled, else created_at) */}
+                        {(() => {
+                          const displayDate = c.scheduled_at || c.created_at;
+                          return (
+                            <td
+                              className="px-4 py-3.5 text-xs text-[#64748B] whitespace-nowrap"
+                              title={
+                                displayDate
+                                  ? new Date(displayDate).toLocaleString("en-IN")
+                                  : ""
+                              }
+                            >
+                              {displayDate ? (
+                                <div className="flex flex-col leading-tight">
+                                  <span className="font-medium text-[#172033]">
+                                    {new Date(displayDate).toLocaleDateString(
+                                      "en-IN",
+                                      {
+                                        day: "numeric",
+                                        month: "short",
+                                        year: "numeric",
+                                      }
+                                    )}
+                                  </span>
+                                  <span className="text-[10px] text-[#64748B] mt-0.5">
+                                    {new Date(displayDate).toLocaleTimeString(
+                                      "en-IN",
+                                      {
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                        hour12: true,
+                                      }
+                                    )}
+                                  </span>
+                                </div>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                          );
+                        })()}
 
                         {/* Export Report & Stop / Cancel */}
                         <td className="px-4 py-3.5 text-center">
