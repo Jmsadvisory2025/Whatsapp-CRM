@@ -223,7 +223,7 @@ export default function Dashboard() {
           .then(res => res.ok ? res.json() : null)
           .catch(e => { console.error("Failed to fetch accurate TP leads count", e); return null; });
           
-        const pClients = fetch(`${API_BASE}api/techprovider/clients/`, { headers })
+        const pClients = fetch(`${API_BASE}api/techprovider/clients/?meta=0`, { headers })
           .then(res => res.ok ? res.json() : null)
           .catch(e => { console.error("Failed to fetch TP clients count", e); return null; });
 
